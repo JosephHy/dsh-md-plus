@@ -972,6 +972,11 @@ test("表格和折叠内容不建立吞滚轮的滚动容器", async () => {
   );
   assert.match(
     css,
+    /div:has\(> table\)\.md-table-wide:hover[^{]*\{[^}]*overflow-x:auto/,
+    "宿主 hover 时会把宽表 overflow-x 切成 scroll，凭空多出横向滚动条，必须用同状态选择器保持 auto",
+  );
+  assert.match(
+    css,
     /\.md-plus-fold-toggle\{[^}]*white-space:nowrap/,
     "折叠按钮不能换行，避免横向滚动时按钮自身变形",
   );
