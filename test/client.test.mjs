@@ -962,6 +962,11 @@ test("表格和折叠内容不建立吞滚轮的滚动容器", async () => {
   );
   assert.match(
     css,
+    /div:has\(> table\)\.md-plus-fold\[data-md-plus-fold="off"\]\{max-height:max\(min\(70vh,720px\),var\(--md-plus-fold-max-height,0px\)\)\}/,
+    "展开态高度不能低于折叠阈值，否则短视口下点击展开反而缩小",
+  );
+  assert.match(
+    css,
     /div:has\(> table\)\.md-table-wide\{[^}]*padding-bottom:0/,
     "宽表底部留白要固定为 0，不能随 hover 变化导致上下跳动",
   );
