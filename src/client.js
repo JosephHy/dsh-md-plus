@@ -29,6 +29,7 @@ window.__ModuleLoader__.load({
     var HOST_CLASS = "md-plus-hl";
     var TOOL_CLASS = "md-plus-tool";
     var TOGGLE_CLASS = "md-plus-toggle";
+    var RENDER_CLASS = "md-plus-render";
     var MMD_CLASS = "md-plus-mmd";
     // 插件自己插的头部按钮都带这个标记类，便于成组增删
     var BTN_CLASS = "md-plus-btn";
@@ -72,8 +73,12 @@ window.__ModuleLoader__.load({
         zoomOutAria: "缩小流程图",
         zoomIn: "放大",
         zoomInAria: "放大流程图",
-        toggle: "切换图形 / 代码",
-        toggleAria: "切换图形与代码",
+        showDiagram: "显示图形",
+        renderUnavailable: "无法生成图形，请重试",
+        renderDiagram: "渲染图形",
+        renderDiagramAria: "渲染 Mermaid 图形",
+        closeDiagram: "关闭图形",
+        closeDiagramAria: "关闭已渲染的图形",
         fullscreen: "全屏查看",
         fullscreenAria: "全屏查看流程图",
         copySource: "复制图源",
@@ -140,6 +145,10 @@ window.__ModuleLoader__.load({
         settingsView: "图表默认视图",
         settingsViewDiagram: "图形",
         settingsViewCode: "代码",
+        settingsRenderMode: "Mermaid 渲染方式",
+        settingsRenderAuto: "自动渲染",
+        settingsRenderManual: "手动渲染",
+        settingsRenderHint: "切到手动会关闭当前图形，点击渲染按钮后再生成",
         settingsSemantic: "语义视图默认显示",
         settingsSemanticSource: "源码优先",
         settingsSemanticView: "语义视图优先",
@@ -174,8 +183,12 @@ window.__ModuleLoader__.load({
         zoomOutAria: "Zoom out diagram",
         zoomIn: "Zoom in",
         zoomInAria: "Zoom in diagram",
-        toggle: "Switch diagram / code",
-        toggleAria: "Switch diagram and code",
+        showDiagram: "Show diagram",
+        renderUnavailable: "Could not generate the diagram. Please retry.",
+        renderDiagram: "Render diagram",
+        renderDiagramAria: "Render Mermaid diagram",
+        closeDiagram: "Close diagram",
+        closeDiagramAria: "Close the rendered diagram",
         fullscreen: "Fullscreen",
         fullscreenAria: "View diagram fullscreen",
         copySource: "Copy source",
@@ -242,6 +255,10 @@ window.__ModuleLoader__.load({
         settingsView: "Default diagram view",
         settingsViewDiagram: "Diagram",
         settingsViewCode: "Code",
+        settingsRenderMode: "Mermaid rendering",
+        settingsRenderAuto: "Automatic",
+        settingsRenderManual: "Manual",
+        settingsRenderHint: "Switching to manual closes current diagrams. Click Render to generate one.",
         settingsSemantic: "Default semantic view",
         settingsSemanticSource: "Source first",
         settingsSemanticView: "Semantic view first",
@@ -296,6 +313,7 @@ window.__ModuleLoader__.load({
     var DEFAULT_SETTINGS = {
       codeFontSize: 0,
       diagramView: "diagram",
+      diagramRenderMode: "auto",
       semanticDefaultView: "source",
       foldCode: FOLD_LIMITS.code,
       foldTable: FOLD_LIMITS.table,
@@ -323,6 +341,9 @@ window.__ModuleLoader__.load({
           if (Number.isFinite(size) && size >= 10 && size <= 20) settings.codeFontSize = Math.round(size);
           if (saved.diagramView === "code" || saved.diagramView === "diagram") {
             settings.diagramView = saved.diagramView;
+          }
+          if (saved.diagramRenderMode === "auto" || saved.diagramRenderMode === "manual") {
+            settings.diagramRenderMode = saved.diagramRenderMode;
           }
           if (saved.semanticDefaultView === "source" || saved.semanticDefaultView === "semantic") {
             settings.semanticDefaultView = saved.semanticDefaultView;
@@ -447,6 +468,7 @@ window.__ModuleLoader__.load({
         "<rect x='13' y='15.5' width='8' height='5.5' rx='1.8'/>" +
         "<path d='M7 8.5v5a2.5 2.5 0 0 0 2.5 2.5H13'/><path d='M10.5 13.5 13 16l-2.5 2.5'/>",
     );
+    var ICON_CLOSE = icon("<path d='m6 6 12 12M18 6 6 18'/>");
     var ICON_ZOOM_IN = icon(
       "<circle cx='10.5' cy='10.5' r='7'/><path d='M20.5 20.5 15.6 15.6'/>" +
         "<path d='M7.5 10.5h6'/><path d='M10.5 7.5v6'/>",
@@ -519,7 +541,7 @@ window.__ModuleLoader__.load({
       '[' + WRAP_ATTR + '="on"] pre{white-space:pre;word-break:normal;overflow-x:auto}',
 
       // ── mermaid 块：图形 / 代码 切换 + 缩放 ────────────────────────
-      ".md-code-block " + BANNER + " ." + TOGGLE_CLASS + "::before{-webkit-mask:var(--md-plus-icon-diagram) center/contain no-repeat;mask:var(--md-plus-icon-diagram) center/contain no-repeat}",
+      ".md-code-block " + BANNER + " :is(." + TOGGLE_CLASS + ",." + RENDER_CLASS + ")::before{-webkit-mask:var(--md-plus-icon-diagram) center/contain no-repeat;mask:var(--md-plus-icon-diagram) center/contain no-repeat}",
       ".md-code-block " + BANNER + " ." + ZOOM_IN_CLASS + "::before{-webkit-mask:var(--md-plus-icon-zoom-in) center/contain no-repeat;mask:var(--md-plus-icon-zoom-in) center/contain no-repeat}",
       ".md-code-block " + BANNER + " ." + ZOOM_OUT_CLASS + "::before{-webkit-mask:var(--md-plus-icon-zoom-out) center/contain no-repeat;mask:var(--md-plus-icon-zoom-out) center/contain no-repeat}",
       ".md-code-block " + BANNER + " ." + EXPAND_CLASS + "::before{-webkit-mask:var(--md-plus-icon-expand) center/contain no-repeat;mask:var(--md-plus-icon-expand) center/contain no-repeat}",
@@ -527,7 +549,7 @@ window.__ModuleLoader__.load({
       ".md-code-block " + BANNER + " ." + COPY_SOURCE_CLASS + "::before{-webkit-mask:var(--md-plus-icon-copy) center/contain no-repeat;mask:var(--md-plus-icon-copy) center/contain no-repeat}",
       ".md-code-block " + BANNER + " ." + DOWNLOAD_CLASS + "::before{-webkit-mask:var(--md-plus-icon-download) center/contain no-repeat;mask:var(--md-plus-icon-download) center/contain no-repeat}",
       ".md-code-block " + BANNER + " ." + RETRY_CLASS + "::before{-webkit-mask:var(--md-plus-icon-retry) center/contain no-repeat;mask:var(--md-plus-icon-retry) center/contain no-repeat}",
-      '[' + MMD_ATTR + '="diagram"] .' + TOGGLE_CLASS + "{color:var(--dsw-alias-button-primary-fill,#4c6ef5);background:var(--dsw-alias-interactive-bg-active,rgb(76 110 245 / 12%))}",
+      '[' + MMD_ATTR + '="diagram"] .' + TOGGLE_CLASS + "{--md-plus-icon-diagram:" + ICON_CLOSE + "}",
       // 已经到最小 / 最大时，对应那颗按钮变淡且不可点
       '[' + ZOOM_ATTR + '="min"] .' + ZOOM_OUT_CLASS + ",[" + ZOOM_ATTR + '="max"] .' + ZOOM_IN_CLASS + "{opacity:.3;pointer-events:none}",
       // 只有画成功时才藏源码；code / failed 两态都让源码露出来
@@ -1026,11 +1048,56 @@ window.__ModuleLoader__.load({
       }
     }
 
+    function isDiagramRendered(block) {
+      return block.querySelector("." + MMD_CLASS + " svg") !== null;
+    }
+
     function redrawDiagrams() {
       for (const block of document.querySelectorAll("[" + MMD_ATTR + "]")) {
-        if (block.getAttribute(MMD_ATTR) === "failed") continue;
-        cacheKeys.delete(block);
-        pending.add(block);
+        if (isDiagramRendered(block)) cacheKeys.delete(block);
+      }
+      schedule();
+    }
+
+    function showDiagram(block) {
+      resetFold(block.querySelector(CONTENT));
+      block.setAttribute(MMD_ATTR, "diagram");
+      var viewport = block.querySelector("." + MMD_CLASS + "-viewport");
+      resetFold(viewport);
+      scheduleFold(viewport, foldLimit("diagram"));
+      decorate(block);
+    }
+
+    function closeDiagram(block) {
+      var content = block.querySelector(CONTENT);
+      if (content === null) return;
+      content.querySelector("." + MMD_CLASS)?.remove();
+      content.querySelector("." + MMD_CLASS + "-error")?.remove();
+      cacheKeys.delete(block);
+      block.setAttribute(MMD_ATTR, "code");
+      block.removeAttribute(ZOOM_ATTR);
+      zooms.delete(block);
+      decorate(block);
+      resetFold(content);
+      scheduleFold(content, foldLimit("code"));
+    }
+
+    function renderDiagramFromButton(block) {
+      var content = block.querySelector(CONTENT);
+      var pre = content?.querySelector("pre");
+      if (!pre || !pre.isConnected || closestStreaming(block) !== null) return;
+      void renderDiagram(block, content, pre, true);
+    }
+
+    function applyDiagramRenderMode(mode) {
+      for (const block of document.querySelectorAll(BLOCK)) {
+        if (closestStreaming(block) !== null || diagramKind(block) === null) continue;
+        if (mode === "manual") {
+          closeDiagram(block);
+        } else if (!isDiagramRendered(block)) {
+          cacheKeys.delete(block);
+          block.removeAttribute(MMD_ATTR);
+        }
       }
       schedule();
     }
@@ -1063,17 +1130,9 @@ window.__ModuleLoader__.load({
       { cls: ZOOM_IN_CLASS, titleKey: "zoomIn", ariaKey: "zoomInAria", run: (block) => zoomBy(block, ZOOM_STEP) },
       {
         cls: TOGGLE_CLASS,
-        titleKey: "toggle",
-        ariaKey: "toggleAria",
-        run: (block) => {
-          var next = block.getAttribute(MMD_ATTR) === "code" ? "diagram" : "code";
-          block.setAttribute(MMD_ATTR, next);
-          var viewport = block.querySelector("." + MMD_CLASS + "-viewport");
-          if (viewport !== null) {
-            resetFold(viewport);
-            scheduleFold(viewport, foldLimit("diagram"));
-          }
-        },
+        titleKey: "closeDiagram",
+        ariaKey: "closeDiagramAria",
+        run: (block) => block.getAttribute(MMD_ATTR) === "code" ? showDiagram(block) : closeDiagram(block),
       },
       {
         cls: EXPAND_CLASS,
@@ -1094,19 +1153,13 @@ window.__ModuleLoader__.load({
         run: (block, button) => copyDiagramSource(block, button),
       },
     ];
+    var UNRENDERED_MMD_BUTTONS = [
+      { cls: RENDER_CLASS, titleKey: "renderDiagram", ariaKey: "renderDiagramAria", run: renderDiagramFromButton },
+      DOWNLOAD_BUTTON,
+    ];
 
     var FAILED_BUTTONS = [
-      {
-        cls: RETRY_CLASS,
-        titleKey: "retry",
-        ariaKey: "retryAria",
-        run: (block) => {
-          cacheKeys.delete(block);
-          block.removeAttribute(MMD_ATTR);
-          block.querySelector("." + MMD_CLASS + "-error")?.remove();
-          void enhance(block);
-        },
-      },
+      { cls: RETRY_CLASS, titleKey: "retry", ariaKey: "retryAria", run: renderDiagramFromButton },
     ];
 
     /** 找到宿主自带的换行按钮；新版 CodeToolbar 已经有这颗，别再补一颗。 */
@@ -1137,34 +1190,43 @@ window.__ModuleLoader__.load({
       if (lang !== "" && isPlaceholderLabel(label)) paintLanguageLabel(block, lang);
 
       var hasNativeWrap = findNativeWrap(nativeButtons) !== null;
-      var baseSpecs = hasNativeWrap ? [DOWNLOAD_BUTTON] : PLAIN_BUTTONS;
-      if (semanticKindFor(lang) !== null) baseSpecs = [SEMANTIC_BUTTON].concat(baseSpecs);
-      var specs =
-        block.getAttribute(MMD_ATTR) === "failed"
-          ? FAILED_BUTTONS
-          : diagramKind(block) !== null
-            ? MMD_BUTTONS
-            : baseSpecs;
+      var specs = hasNativeWrap ? [DOWNLOAD_BUTTON] : PLAIN_BUTTONS;
+      if (semanticKindFor(lang) !== null) specs = [SEMANTIC_BUTTON].concat(specs);
+      var view = block.getAttribute(MMD_ATTR);
+      if (view === "failed") specs = FAILED_BUTTONS;
+      else if (diagramKind(block) !== null) specs = isDiagramRendered(block) ? MMD_BUTTONS : UNRENDERED_MMD_BUTTONS;
       for (const existing of action.querySelectorAll("." + BTN_CLASS)) {
         if (specs.some((spec) => existing.classList.contains(spec.cls))) continue;
         existing.remove();
         injected.delete(existing);
       }
-      for (const spec of specs) {
-        if (action.querySelector("." + spec.cls) !== null) continue;
-        const created = document.createElement("button");
-        created.type = "button";
-        created.className = BTN_CLASS + " " + spec.cls;
-        created.title = t(spec.titleKey);
-        created.setAttribute("aria-label", t(spec.ariaKey));
-        if (spec.cls === THEME_CLASS) {
-          var themeText = themeLabel(getMermaidTheme());
-          created.title = themeText;
-          created.setAttribute("aria-label", themeText);
+      var next = copy;
+      for (let i = specs.length - 1; i >= 0; i--) {
+        const spec = specs[i];
+        let created = action.querySelector("." + spec.cls);
+        if (created === null) {
+          created = document.createElement("button");
+          created.type = "button";
+          created.className = BTN_CLASS + " " + spec.cls;
+          created.title = t(spec.titleKey);
+          created.setAttribute("aria-label", t(spec.ariaKey));
+          if (spec.cls === THEME_CLASS) {
+            var themeText = themeLabel(getMermaidTheme());
+            created.title = themeText;
+            created.setAttribute("aria-label", themeText);
+          }
+          created.addEventListener("click", () => spec.run(block, created));
+          injected.add(created);
         }
-        created.addEventListener("click", () => spec.run(block, created));
-        action.insertBefore(created, copy);
-        injected.add(created);
+        if (spec.cls === TOGGLE_CLASS) {
+          var title = t(view === "code" ? "showDiagram" : spec.titleKey);
+          if (created.title !== title) {
+            created.title = title;
+            created.setAttribute("aria-label", t(view === "code" ? "showDiagram" : spec.ariaKey));
+          }
+        }
+        if (created.nextElementSibling !== next) action.insertBefore(created, next);
+        next = created;
       }
     }
 
@@ -1204,6 +1266,11 @@ window.__ModuleLoader__.load({
       var lang = readLang(block);
       if (lang !== "" && isPlaceholderLabel(readBannerLabel(block))) paintLanguageLabel(block, lang);
       if (diagramKind(block) !== null) {
+        var view = block.getAttribute(MMD_ATTR);
+        if (!isDiagramRendered(block) && (view === "code" || readSettings().diagramRenderMode === "manual")) {
+          if (view === null) block.setAttribute(MMD_ATTR, "code");
+          return;
+        }
         await renderDiagram(block, content, pre);
         return;
       }
@@ -1300,40 +1367,48 @@ window.__ModuleLoader__.load({
       redrawDiagrams();
     }
 
-    async function renderDiagram(block, content, pre) {
+    async function renderDiagram(block, content, pre, show = false) {
       var code = (pre.textContent ?? "").trim();
       if (code === "") return;
       var key = "mmd\u0000" + code;
-      if (cacheKeys.get(block) === key) return;
+      var cached = cacheKeys.get(block);
+      if (cached === key && !show) return;
+      if (cached?.key === key) {
+        if (show) cached.show = true;
+        return;
+      }
 
-      var api = await loadScript(MMD_URL, MMD_GLOBAL);
-      if (disposed || api === null) return;
-      if (!pre.isConnected) return;
+      // 渲染中用请求对象去重，关闭或重画后旧请求失效。
+      var request = { key, show };
+      cacheKeys.set(block, request);
+      function current() {
+        if (disposed || cacheKeys.get(block) !== request) return false;
+        if (pre.isConnected && (pre.textContent ?? "").trim() === code) return true;
+        cacheKeys.delete(block);
+        if (block.isConnected) schedule(block);
+        return false;
+      }
 
       var svg;
       try {
+        var api = await loadScript(MMD_URL, MMD_GLOBAL);
+        if (!current()) return;
+        if (api === null) throw new Error(t("renderUnavailable"));
         var dark = document.body.hasAttribute("data-ds-dark-theme");
         svg = await api.render("dsh-md-plus-mmd-" + ++diagramSeq, code, dark, getMermaidTheme());
+        if (!current()) return;
+        if (typeof svg !== "string" || svg === "" || svg.includes('aria-roledescription="error"')) {
+          throw new Error(t("renderUnavailable"));
+        }
       } catch (error) {
-        if (disposed) return;
-        failDiagram(block, content, pre, key, error);
+        if (current()) failDiagram(block, content, key, error);
         return;
       }
-      if (disposed) return;
-      if (typeof svg !== "string" || svg === "") return;
-      // 引擎陈旧时错误卡片会被当成渲染成功返回，别把它当图插进卡片
-      if (svg.includes('aria-roledescription="error"')) {
-        failDiagram(block, content, pre, key, new Error("mermaid 返回的是错误卡片"));
-        return;
-      }
-      if (!pre.isConnected || (pre.textContent ?? "").trim() !== code) {
-        schedule(block);
-        return;
-      }
-      applyDiagram(block, content, pre, svg, key);
+      cacheKeys.set(block, key);
+      applyDiagram(block, content, pre, svg, request.show);
     }
 
-    function applyDiagram(block, content, pre, svg, key) {
+    function applyDiagram(block, content, pre, svg, show) {
       var host = content.querySelector("." + MMD_CLASS) ?? document.createElement("div");
       host.className = MMD_CLASS;
       host.innerHTML =
@@ -1348,15 +1423,17 @@ window.__ModuleLoader__.load({
       if (viewport !== null) bindViewport(block, viewport);
       pre.before(host);
       content.querySelector("." + MMD_CLASS + "-error")?.remove();
-      cacheKeys.set(block, key);
-      // 用户手动切过视图就尊重当前选择；首次渲染用设置里的默认视图
-      var view = block.getAttribute(MMD_ATTR);
-      if (view !== "code" && view !== "diagram") block.setAttribute(MMD_ATTR, readSettings().diagramView);
-      // 图换了，缩放归位
       zooms.delete(block);
       paint(block);
-      scheduleFold(viewport, foldLimit("diagram"));
-      decorate(block);
+      var view = block.getAttribute(MMD_ATTR);
+      if (view !== "code" && view !== "diagram") view = readSettings().diagramView;
+      if (show || view === "diagram") {
+        showDiagram(block);
+      } else {
+        block.setAttribute(MMD_ATTR, "code");
+        scheduleFold(content, foldLimit("code"));
+        decorate(block);
+      }
     }
 
     // ── 缩放 / 平移 ───────────────────────────────────────────────────
@@ -1585,6 +1662,7 @@ window.__ModuleLoader__.load({
       var schedule = window.requestAnimationFrame ?? ((cb) => window.setTimeout(cb, 0));
       schedule(() => {
         if (disposed || !target.isConnected || target.getAttribute(FOLD_ATTR) !== null) return;
+        if (target.matches(CONTENT) && target.parentElement?.getAttribute(MMD_ATTR) === "diagram") return;
         if (target.scrollHeight <= limit) {
           target.setAttribute(FOLD_ATTR, "none");
           return;
@@ -1632,7 +1710,8 @@ window.__ModuleLoader__.load({
       var tableLimit = foldLimit("table");
       for (const block of document.querySelectorAll(BLOCK)) {
         if (closestStreaming(block) !== null) continue;
-        if (diagramKind(block) !== null) continue;
+        var view = block.getAttribute(MMD_ATTR);
+        if (diagramKind(block) !== null && view !== "code" && view !== "failed") continue;
         scheduleFold(block.querySelector(CONTENT), codeLimit);
       }
       for (const table of document.querySelectorAll(TABLE)) {
@@ -2335,6 +2414,24 @@ window.__ModuleLoader__.load({
       viewSelect.value = current.diagramView;
       panel.appendChild(settingRow(t("settingsView"), viewSelect));
 
+      var renderSelect = document.createElement("select");
+      for (const [value, label] of [
+        ["auto", t("settingsRenderAuto")],
+        ["manual", t("settingsRenderManual")],
+      ]) {
+        var renderOption = document.createElement("option");
+        renderOption.value = value;
+        renderOption.textContent = label;
+        renderSelect.appendChild(renderOption);
+      }
+      renderSelect.setAttribute("aria-label", t("settingsRenderMode"));
+      renderSelect.value = current.diagramRenderMode;
+      viewSelect.disabled = renderSelect.value === "manual";
+      renderSelect.addEventListener("change", () => {
+        viewSelect.disabled = renderSelect.value === "manual";
+      });
+      panel.appendChild(settingRow(t("settingsRenderMode"), renderSelect, t("settingsRenderHint")));
+
       var semanticSelect = document.createElement("select");
       for (const [value, label] of [
         ["source", t("settingsSemanticSource")],
@@ -2504,6 +2601,9 @@ window.__ModuleLoader__.load({
             if (source.diagramView === "code" || source.diagramView === "diagram") {
               viewSelect.value = source.diagramView;
             }
+            if (source.diagramRenderMode === "auto" || source.diagramRenderMode === "manual") {
+              renderSelect.value = source.diagramRenderMode;
+            }
             if (source.semanticDefaultView === "source" || source.semanticDefaultView === "semantic") {
               semanticSelect.value = source.semanticDefaultView;
             }
@@ -2531,6 +2631,8 @@ window.__ModuleLoader__.load({
         themeSelect.value = "blue";
         fontInput.value = "";
         viewSelect.value = DEFAULT_SETTINGS.diagramView;
+        renderSelect.value = DEFAULT_SETTINGS.diagramRenderMode;
+        viewSelect.disabled = false;
         semanticSelect.value = DEFAULT_SETTINGS.semanticDefaultView;
         foldCode.value = String(DEFAULT_SETTINGS.foldCode);
         foldTable.value = String(DEFAULT_SETTINGS.foldTable);
@@ -2545,6 +2647,7 @@ window.__ModuleLoader__.load({
         var next = {
           codeFontSize: readFontSize(fontInput),
           diagramView: viewSelect.value === "code" ? "code" : "diagram",
+          diagramRenderMode: renderSelect.value === "manual" ? "manual" : "auto",
           semanticDefaultView: semanticSelect.value === "semantic" ? "semantic" : "source",
           foldCode: readNumber(foldCode, DEFAULT_SETTINGS.foldCode),
           foldTable: readNumber(foldTable, DEFAULT_SETTINGS.foldTable),
@@ -2562,6 +2665,9 @@ window.__ModuleLoader__.load({
         }
         applyCodeFontSize();
         applyTableFreezeSettings();
+        if (previous.diagramRenderMode !== next.diagramRenderMode) {
+          applyDiagramRenderMode(next.diagramRenderMode);
+        }
         if (previous.semanticDefaultView !== next.semanticDefaultView) applySemanticSettings();
         refreshThemeButtons();
         // 只对实际变化的设置项做副作用；否则用户手动展开的折叠会被一起清掉
@@ -2828,7 +2934,7 @@ window.__ModuleLoader__.load({
     }
 
     /** 画不出来就退回源码，并在卡片里挂一行原因——总比默默消失强。 */
-    function failDiagram(block, content, pre, key, error) {
+    function failDiagram(block, content, key, error) {
       content.querySelector("." + MMD_CLASS)?.remove();
       var note = content.querySelector("." + MMD_CLASS + "-error") ?? document.createElement("p");
       note.className = MMD_CLASS + "-error";
@@ -2839,6 +2945,7 @@ window.__ModuleLoader__.load({
       cacheKeys.set(block, key);
       block.setAttribute(MMD_ATTR, "failed");
       decorate(block);
+      scheduleFold(content, foldLimit("code"));
       console.warn("[dsh-md-plus] mermaid 渲染失败", error);
     }
 

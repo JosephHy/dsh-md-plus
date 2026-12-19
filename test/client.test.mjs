@@ -97,7 +97,7 @@ before(async () => {
 });
 
 /** 装一次插件，返回 ctx。 */
-function mount() {
+function mount(settings) {
   const effects = [];
   const ctx = { effect: (fn) => { effects.push(fn()); } };
   document.body.innerHTML = "";
@@ -105,6 +105,7 @@ function mount() {
   window.__DSH_MD_PLUS_HL__ ??= hlRuntime;
   window.__DSH_MD_PLUS_MMD__ ??= mermaidStub;
   window.localStorage.clear();
+  if (settings) window.localStorage.setItem("dsh-md-plus-settings", JSON.stringify(settings));
   api.apply(ctx);
   return ctx;
 }
@@ -716,17 +717,63 @@ test("表格作用域限定在 markdown 正文里，不碰设置页的表格", a
   }
 });
 
-test("点切换按钮在图形与代码之间来回", async () => {
+test("关闭图形后移除 SVG 和缩放状态，再次渲染生成新图", async () => {
   mount();
   document.body.innerHTML = codeBlockHtml("mermaid", "flowchart LR\n A --> B");
   await settle();
   const block = document.querySelector(".md-code-block");
   const toggle = block.querySelector(".md-plus-toggle");
-
+  const original = block.querySelector(".md-plus-mmd svg");
+  assert.equal(toggle.title, "关闭图形");
+  block.querySelector(".md-plus-zoom-in").click();
   toggle.dispatchEvent(new window.Event("click"));
   assert.equal(block.getAttribute("data-md-plus-mmd"), "code");
-  toggle.dispatchEvent(new window.Event("click"));
+  assert.equal(block.hasAttribute("data-md-plus-zoom"), false);
+  assert.equal(tagOf(block.querySelector(".md-plus-mmd")), "null", "关闭图形后要移除 SVG 容器");
+  const render = block.querySelector(".md-plus-render");
+  assert.ok(render, "关闭图形后要出现重新渲染按钮");
+  render.dispatchEvent(new window.Event("click"));
+  await settle();
   assert.equal(block.getAttribute("data-md-plus-mmd"), "diagram");
+  assert.ok(block.querySelector(".md-plus-mmd svg"), "重新渲染后要恢复图形");
+  assert.equal(original.isConnected, false);
+});
+
+test("自动渲染且默认查看代码时，一次点击即可显示已生成的图", async () => {
+  mount({ diagramView: "code" });
+  document.body.innerHTML = codeBlockHtml("mermaid", "flowchart LR\n A --> B");
+  await settle();
+  const block = document.querySelector(".md-code-block");
+  const svg = block.querySelector(".md-plus-mmd svg");
+  assert.ok(svg);
+  assert.equal(block.getAttribute("data-md-plus-mmd"), "code");
+  block.querySelector(".md-plus-toggle").click();
+  assert.equal(block.getAttribute("data-md-plus-mmd"), "diagram");
+  assert.equal(svg.isConnected, true);
+  assert.equal(block.querySelector(".md-plus-toggle").title, "关闭图形");
+});
+
+test("切换配色重画期间关闭图形，迟到的渲染结果不会恢复 SVG", async () => {
+  const block = await mermaidBlock();
+  const original = mermaidStub.render;
+  const pending = Promise.withResolvers();
+  let calls = 0;
+  mermaidStub.render = () => {
+    calls++;
+    return pending.promise;
+  };
+  try {
+    block.querySelector(".md-plus-theme").click();
+    await settle();
+    assert.equal(calls, 1);
+    block.querySelector(".md-plus-toggle").click();
+    pending.resolve("<svg></svg>");
+    await settle();
+    assert.equal(tagOf(block.querySelector(".md-plus-mmd")), "null");
+    assert.ok(block.querySelector(".md-plus-render"));
+  } finally {
+    mermaidStub.render = original;
+  }
 });
 
 test("渲染失败退回源码并挂出原因", async () => {
@@ -765,25 +812,108 @@ test("同内容不重复渲染，换主题才重画", async () => {
   document.body.removeAttribute("data-ds-dark-theme");
 });
 
-test("代码视图下切主题也会重画，切回图形使用新配色", async () => {
+test("关闭图形后切主题不重画，点击按钮可以重新渲染", async () => {
   const block = await mermaidBlock();
   block.querySelector(".md-plus-toggle").dispatchEvent(new window.Event("click"));
   assert.equal(block.getAttribute("data-md-plus-mmd"), "code");
+  assert.equal(tagOf(block.querySelector(".md-plus-mmd")), "null");
   const before = window.__DSH_MD_PLUS_MMD__.calls.length;
 
   document.body.setAttribute("data-ds-dark-theme", "");
   await settle();
-  assert.equal(window.__DSH_MD_PLUS_MMD__.calls.length, before + 1, "代码视图下也要重画");
-  assert.equal(window.__DSH_MD_PLUS_MMD__.calls.at(-1).dark, true);
+  assert.equal(window.__DSH_MD_PLUS_MMD__.calls.length, before, "关闭图形后切主题不应重新渲染");
 
-  block.querySelector(".md-plus-toggle").dispatchEvent(new window.Event("click"));
+  block.querySelector(".md-plus-render").dispatchEvent(new window.Event("click"));
+  await settle();
+  assert.equal(window.__DSH_MD_PLUS_MMD__.calls.length, before + 1, "点击渲染按钮要重新渲染");
+  assert.equal(window.__DSH_MD_PLUS_MMD__.calls.at(-1).dark, true);
   assert.ok(block.querySelector(".md-plus-mmd svg"), "切回图形要有图");
   document.body.removeAttribute("data-ds-dark-theme");
+});
+
+function setDiagramRenderMode(mode) {
+  document.querySelector(".md-plus-settings-btn").click();
+  const modal = document.querySelector(".md-plus-settings-modal");
+  const select = modal.querySelector('select[aria-label="Mermaid 渲染方式"]');
+  select.value = mode;
+  select.dispatchEvent(new window.Event("change"));
+  assert.equal(modal.querySelector('option[value="diagram"]').parentElement.disabled, mode === "manual");
+  modal.querySelector(".md-plus-settings-modal-primary").click();
+}
+
+test("手动渲染模式只保留源码，点击按钮后生成图形", async () => {
+  mount();
+  window.__DSH_MD_PLUS_MMD__.calls.length = 0;
+  document.body.innerHTML = codeBlockHtml("mermaid", "flowchart LR\n A --> B");
+  await settle();
+  const before = window.__DSH_MD_PLUS_MMD__.calls.length;
+  const block = document.querySelector(".md-code-block");
+
+  setDiagramRenderMode("manual");
+  await settle();
+
+  assert.equal(JSON.parse(window.localStorage.getItem("dsh-md-plus-settings")).diagramRenderMode, "manual");
+  assert.equal(window.__DSH_MD_PLUS_MMD__.calls.length, before, "切到手动模式不应继续渲染历史图");
+  assert.equal(tagOf(block.querySelector(".md-plus-mmd")), "null", "手动模式应移除已有图形");
+  assert.equal(block.getAttribute("data-md-plus-mmd"), "code");
+  assert.ok(block.querySelector(".md-plus-render"), "手动模式要显示渲染按钮");
+
+  block.querySelector(".md-plus-render").dispatchEvent(new window.Event("click"));
+  await settle();
+  assert.equal(window.__DSH_MD_PLUS_MMD__.calls.length, before + 1, "点击按钮后才渲染图形");
+  assert.ok(block.querySelector(".md-plus-mmd svg"), "手动渲染后要出现图形");
+  block.querySelector(".md-plus-toggle").click();
+  setDiagramRenderMode("auto");
+  await settle();
+  assert.ok(block.querySelector(".md-plus-mmd svg"), "改回自动渲染时处理当前页面");
+});
+
+test("记住手动模式，长源码点击渲染后不裁剪图形，重复点击只画一次", async () => {
+  mount({ diagramRenderMode: "manual", diagramView: "code" });
+  mermaidStub.calls.length = 0;
+  document.body.innerHTML = codeBlockHtml("mermaid", "flowchart LR\n A --> B") +
+    toolbarBlockHtml("代码块", "flowchart TD\n C --> D");
+  const content = document.querySelector("[data-code-block-content]");
+  Object.defineProperty(content, "scrollHeight", { value: 900, configurable: true });
+  await settle();
+  assert.equal(mermaidStub.calls.length, 0);
+  assert.equal(document.querySelectorAll(".md-plus-render").length, 2);
+  assert.equal(document.querySelectorAll(".md-plus-copy-source").length, 0, "源码使用宿主的复制按钮");
+  assert.equal(document.querySelector("[data-code-block-banner] button:last-child").textContent, "复制");
+  assert.equal(content.getAttribute("data-md-plus-fold"), "on");
+  const render = document.querySelector(".md-plus-render");
+  render.click();
+  render.click();
+  await settle();
+  assert.equal(mermaidStub.calls.length, 1);
+  assert.equal(document.querySelectorAll(".md-plus-mmd svg").length, 1);
+  assert.equal(document.querySelectorAll(".md-plus-copy-source").length, 1, "图形工具栏保留复制图源");
+  assert.equal(content.parentElement.getAttribute("data-md-plus-mmd"), "diagram");
+  assert.equal(content.hasAttribute("data-md-plus-fold"), false);
+});
+
+test("手动渲染失败后能重试，修改源码也不会自行渲染", async () => {
+  mount({ diagramRenderMode: "manual" });
+  mermaidStub.calls.length = 0;
+  document.body.innerHTML = codeBlockHtml("mermaid", "flowchart LR\n BOOM");
+  await settle();
+  document.querySelector(".md-plus-render").click();
+  await settle();
+  assert.ok(document.querySelector(".md-plus-mmd-error"));
+  document.querySelector("code").textContent = "flowchart LR\n A --> B";
+  await settle();
+  assert.equal(mermaidStub.calls.length, 1);
+  document.querySelector(".md-plus-retry").click();
+  await settle();
+  assert.equal(mermaidStub.calls.length, 2);
+  assert.ok(document.querySelector(".md-plus-mmd svg"));
+  assert.equal(tagOf(document.querySelector(".md-plus-mmd-error")), "null");
 });
 
 test("卸载时把图形和失败提示一起摘掉", async () => {
   const effects = [];
   const ctx = { effect: (fn) => { effects.push(fn()); } };
+  window.localStorage.clear();
   document.body.innerHTML = "";
   api.apply(ctx);
   document.body.innerHTML = codeBlockHtml("mermaid", "flowchart LR\n A --> B");
@@ -1230,6 +1360,7 @@ test("设置面板保存字号、折叠阈值、配色和默认视图", async ()
     JSON.stringify({
       codeFontSize: 15,
       diagramView: "code",
+      diagramRenderMode: "auto",
       semanticDefaultView: "source",
       foldCode: 600,
       foldTable: 700,
@@ -1275,6 +1406,7 @@ test("表格冻结行列可设置，首列默认不冻结", async () => {
     JSON.stringify({
       codeFontSize: 0,
       diagramView: "diagram",
+      diagramRenderMode: "auto",
       semanticDefaultView: "source",
       foldCode: 480,
       foldTable: 520,
@@ -1377,6 +1509,7 @@ test("设置面板恢复默认会写回默认折叠阈值", async () => {
     JSON.stringify({
       codeFontSize: 0,
       diagramView: "diagram",
+      diagramRenderMode: "auto",
       semanticDefaultView: "source",
       foldCode: 480,
       foldTable: 520,

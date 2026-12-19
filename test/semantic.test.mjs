@@ -252,13 +252,12 @@ test("设置面板能改语义视图默认值", async () => {
   click(document.querySelector(".md-plus-settings-btn"));
 
   const modal = document.querySelector(".md-plus-settings-modal");
-  const selects = modal.querySelectorAll("select");
-  assert.equal(selects.length, 3, "配色、图表视图、语义视图三个下拉");
+  const semanticSelect = modal.querySelector('option[value="semantic"]').parentElement;
   assert.deepEqual(
-    [...selects[2].options].map((option) => option.textContent),
+    [...semanticSelect.options].map((option) => option.textContent),
     ["源码优先", "语义视图优先"],
   );
-  selects[2].value = "semantic";
+  semanticSelect.value = "semantic";
   click(modal.querySelector(".md-plus-settings-modal-primary"));
 
   assert.equal(JSON.parse(window.localStorage.getItem("dsh-md-plus-settings")).semanticDefaultView, "semantic");

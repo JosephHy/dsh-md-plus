@@ -176,7 +176,7 @@ const SEMANTIC_SAMPLES =
           JSON.stringify(
             {
               name: "dsh-md-plus",
-              version: "0.6.0",
+              version: PKG.version,
               features: ["json", "csv", "log", "diff"],
               nested: { enabled: true, count: 3 },
             },
@@ -206,8 +206,8 @@ const SEMANTIC_SAMPLES =
           [
             "@@ -1,4 +1,4 @@",
             " const title = \"dsh-md-plus\";",
-            "-const version = \"0.5.0\";",
-            "+const version = \"0.6.0\";",
+            "-const version = \"0.6.2\";",
+            `+const version = "${PKG.version}";`,
             " export default { title, version };",
           ].join("\n"),
         ],
