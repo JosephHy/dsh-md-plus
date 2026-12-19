@@ -1295,7 +1295,7 @@ test("增量扫描同时处理主题变化和流式定稿，保留未变动的�
 });
 
 test("增量扫描在消息替换后释放旧表格监听，保留其他消息的折叠与冻结", async (t) => {
-  mount();
+  mount({ freezeRows: 2 });
   const observe = t.mock.method(window.ResizeObserver.prototype, "observe");
   const unobserve = t.mock.method(window.ResizeObserver.prototype, "unobserve");
   document.body.innerHTML = tableHtml("retained") + '<section id="old">' +
@@ -1304,6 +1304,7 @@ test("增量扫描在消息替换后释放旧表格监听，保留其他消息�
   const code = old.querySelector("[data-code-block-content]");
   const removed = old.querySelector("#removed");
   const retained = document.querySelector("#retained");
+  const header = removed.querySelector("tr");
   for (const el of [code, removed, retained]) {
     Object.defineProperty(el, "scrollHeight", { value: 900, configurable: true });
   }
@@ -1311,13 +1312,16 @@ test("增量扫描在消息替换后释放旧表格监听，保留其他消息�
   const count = (fn, target) => fn.mock.calls.filter((call) => call.arguments[0] === target).length;
   assert.equal(code.getAttribute("data-md-plus-fold"), "on");
   assert.equal(count(observe, code), 0, "代码折叠不注册表格监听");
-  assert.equal(count(observe, removed), 2, "分别观察表格冻结和折叠");
+  assert.equal(count(observe, removed), 1, "折叠按钮跟随容器");
+  assert.equal(count(observe, header), 1, "第二行冻结位置跟随表头高度");
   const replacement = document.createElement("section");
   replacement.innerHTML = codeBlockHtml("gdscript", "var result = 1") + tableHtml("added");
   old.replaceWith(replacement);
   await settle();
-  assert.equal(count(unobserve, removed), 2);
+  assert.equal(count(unobserve, removed), 1);
+  assert.equal(count(unobserve, header), 1);
   assert.equal(count(unobserve, retained), 0);
+  assert.equal(count(unobserve, retained.querySelector("tr")), 0);
   assert.equal(removed.hasAttribute("data-md-plus-fold"), false);
   assert.equal(retained.getAttribute("data-md-plus-fold"), "on");
   assert.ok(retained.querySelector(".md-plus-freeze-row"));
@@ -1334,6 +1338,81 @@ test("增量扫描处理表格单元格中新插入的代码块", async () => {
   await settle();
   assert.ok(cell.querySelector(".md-plus-hl"));
   assert.ok(cell.querySelector(".md-plus-download"));
+});
+
+test("表格内的代码先折叠，再按折叠后的高度判断外层表格", async () => {
+  mount();
+  document.body.innerHTML = tableHtml();
+  const table = document.querySelector("#copy-table");
+  table.querySelector("td").innerHTML = codeBlockHtml("javascript", "const n = 1;");
+  const content = table.querySelector("[data-code-block-content]");
+  Object.defineProperty(content, "scrollHeight", { value: 900 });
+  Object.defineProperty(table, "scrollHeight", {
+    get: () => content.getAttribute("data-md-plus-fold") === "on" ? 500 : 950,
+  });
+  await settle();
+  assert.equal(content.getAttribute("data-md-plus-fold"), "on");
+  assert.equal(table.getAttribute("data-md-plus-fold"), "none");
+  assert.equal(table.querySelectorAll(".md-plus-fold-toggle").length, 1);
+});
+
+test("默认冻结首行无需读取表格尺寸，同批折叠先测量再写入", async (t) => {
+  mount();
+  document.body.innerHTML = tableHtml("first") + tableHtml("second");
+  const wrappers = [...document.querySelectorAll("._markdown_x > div")];
+  const reads = [];
+  let tableReads = 0;
+  for (const wrapper of wrappers) {
+    const table = wrapper.querySelector("table");
+    for (const key of ["scrollWidth", "scrollHeight"]) {
+      Object.defineProperty(table, key, { get() { tableReads++; return 900; } });
+    }
+    t.mock.method(table.rows[0], "getBoundingClientRect", () => {
+      tableReads++;
+      return { height: 30 };
+    });
+    Object.defineProperty(wrapper, "scrollHeight", {
+      get() {
+        reads.push(document.querySelectorAll(".md-plus-fold-toggle").length);
+        return 900;
+      },
+    });
+  }
+  await settle();
+  assert.equal(tableReads, 0);
+  assert.deepEqual(reads, [0, 0]);
+  assert.equal(document.querySelectorAll(".md-plus-fold-toggle").length, 2);
+  assert.equal(document.querySelectorAll(".md-plus-freeze-row").length, 4);
+});
+
+test("多行多列冻结先测量整批偏移，内容宽度变化后重新定位", async (t) => {
+  mount({ freezeRows: 2, freezeCols: 2 });
+  const observe = t.mock.method(window.ResizeObserver.prototype, "observe");
+  document.body.innerHTML = tableHtml("first") + tableHtml("second");
+  let width = 96.5;
+  const tables = [...document.querySelectorAll("table")];
+  const reads = [];
+  for (const table of tables) {
+    t.mock.method(table.rows[0], "getBoundingClientRect", () => {
+      reads.push(document.querySelectorAll(".md-plus-freeze-row").length);
+      return { height: 31.5 };
+    });
+    for (const row of table.rows) {
+      t.mock.method(row.cells[0], "getBoundingClientRect", () => ({ width }));
+    }
+  }
+  await settle();
+  assert.deepEqual(reads, [0, 0]);
+  const cell = tables[1].rows[1].cells[1];
+  assert.equal(cell.style.top, "31.5px");
+  assert.equal(cell.style.left, "96.5px");
+  assert.ok(cell.classList.contains("md-plus-freeze-cross"));
+  assert.ok(observe.mock.calls.some(({ arguments: [el] }) => el === tables[1].rows[0].cells[0]));
+  width = 125;
+  tables[1].rows[0].cells[0].textContent = "更长的名称";
+  await settle();
+  assert.equal(cell.style.left, "125px");
+  assert.equal(tables[0].rows[1].cells[1].style.left, "96.5px");
 });
 
 test("表格默认冻结 1 行表头、不冻结列", async () => {
@@ -1571,6 +1650,31 @@ test("设置面板可以全部展开 / 全部收起折叠内容", async () => {
   foldActions[1].dispatchEvent(new window.Event("click"));
   assert.equal(content.getAttribute("data-md-plus-fold"), "on", "全部收起后代码块应为折叠状态");
   assert.equal(table.getAttribute("data-md-plus-fold"), "on", "全部收起后表格应为折叠状态");
+});
+
+test("全部收起前统一读取表格可视宽度，保留各自的横向位置", async () => {
+  mount();
+  document.body.innerHTML = tableHtml("left") + tableHtml("right");
+  const wrappers = [...document.querySelectorAll("._markdown_x > div")];
+  const reads = [];
+  for (const [i, wrapper] of wrappers.entries()) {
+    Object.defineProperty(wrapper, "scrollHeight", { value: 900 });
+    Object.defineProperty(wrapper, "scrollLeft", { value: i * 100 });
+    Object.defineProperty(wrapper, "clientWidth", {
+      get() {
+        reads.push(document.querySelectorAll('[data-md-plus-fold="on"]').length);
+        return 600;
+      },
+    });
+  }
+  await settle();
+  document.querySelector(".md-plus-settings-btn").click();
+  const [expand, collapse] = document.querySelectorAll(".md-plus-settings-modal-fold-actions button");
+  expand.click();
+  reads.length = 0;
+  collapse.click();
+  assert.deepEqual(reads, [0, 0]);
+  assert.deepEqual(wrappers.map((el) => el.querySelector(".md-plus-fold-toggle").style.left), ["300px", "400px"]);
 });
 
 test("保存无关设置不重置已展开的长代码块", async () => {

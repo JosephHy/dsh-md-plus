@@ -773,8 +773,8 @@ window.__ModuleLoader__.load({
     var scripts = new Map();
     var pending = new Set();
     var pendingRoots = new Set();
-    var foldSyncs = new WeakMap();
-    var foldTargets = new Set();
+    var pendingFolds = new Map();
+    var foldTargets = new Map();
     var foldResizeObserver = null;
     var foldResizeHandler = null;
     var diagramKindCache = new WeakMap();
@@ -783,8 +783,7 @@ window.__ModuleLoader__.load({
     var semanticStates = new WeakMap();
     var timer = null;
     var tableFreezeObserver = null;
-    var tableFreezeTargets = new Set();
-    var tableFreezeState = new WeakMap();
+    var tableFreezeTargets = new Map();
     var diagramSeq = 0;
     var disposed = false;
 
@@ -1601,15 +1600,10 @@ window.__ModuleLoader__.load({
       });
     }
 
-    /** 清掉折叠状态和按钮，内容重画时重新量高度。 */
     function resetFold(target) {
       if (target === null) return;
-      var sync = foldSyncs.get(target);
-      if (sync !== undefined) {
-        target.removeEventListener("scroll", sync);
-        foldSyncs.delete(target);
-      }
-      foldTargets.delete(target);
+      pendingFolds.delete(target);
+      if (foldTargets.delete(target)) target.removeEventListener("scroll", onFoldScroll);
       if (foldTargets.size === 0) {
         if (foldResizeObserver !== null) {
           foldResizeObserver.disconnect();
@@ -1625,49 +1619,45 @@ window.__ModuleLoader__.load({
       target.removeAttribute(FOLD_ATTR);
       target.classList.remove(FOLD_CLASS);
       target.style.removeProperty("--md-plus-fold-max-height");
-      target.querySelector("." + FOLD_BTN_CLASS)?.remove();
+      target.querySelector(":scope > ." + FOLD_BTN_CLASS)?.remove();
     }
 
-    /** 表格宽度变化时重新把折叠按钮放回可视区域中心；侧栏收展不一定触发 window resize。 */
-    function watchFoldTarget(target, sync) {
-      foldSyncs.set(target, sync);
-      foldTargets.add(target);
+    function foldCenter(target) {
+      return target.scrollLeft + target.clientWidth / 2 + "px";
+    }
+
+    function onFoldScroll(event) {
+      var target = event.currentTarget;
+      if (target.getAttribute(FOLD_ATTR) === "on") foldTargets.get(target).style.left = foldCenter(target);
+    }
+
+    function repositionFolds(targets) {
+      var positions = [];
+      for (const target of targets) {
+        var button = foldTargets.get(target);
+        if (!button) continue;
+        if (!target.isConnected) resetFold(target);
+        else if (target.getAttribute(FOLD_ATTR) === "on") positions.push([button, foldCenter(target)]);
+      }
+      for (const [button, left] of positions) button.style.left = left;
+    }
+
+    function watchFoldTarget(target, button) {
+      foldTargets.set(target, button);
+      target.addEventListener("scroll", onFoldScroll, { passive: true });
       if (typeof window.ResizeObserver === "function") {
         if (foldResizeObserver === null) {
           foldResizeObserver = new window.ResizeObserver((entries) => {
-            for (const entry of entries) {
-              var entryTarget = entry.target;
-              var entrySync = foldSyncs.get(entryTarget);
-              if (entrySync === undefined) continue;
-              if (!entryTarget.isConnected) {
-                resetFold(entryTarget);
-                continue;
-              }
-              entrySync();
-            }
+            repositionFolds(entries.map((entry) => entry.target));
           });
         }
         foldResizeObserver.observe(target);
-        return;
-      }
-      if (foldResizeHandler === null) {
-        foldResizeHandler = () => {
-          for (const entryTarget of foldTargets) {
-            if (!entryTarget.isConnected) {
-              resetFold(entryTarget);
-              continue;
-            }
-            foldSyncs.get(entryTarget)?.();
-          }
-        };
+      } else if (foldResizeHandler === null) {
+        foldResizeHandler = () => repositionFolds(foldTargets.keys());
         window.addEventListener("resize", foldResizeHandler);
       }
     }
 
-    /**
-     * 超过阈值才折叠，避免短代码块也被加按钮。
-     * 用 rAF 等宿主把最终高度排出来再量；量到一次就记 none/on，不再重复。
-     */
     function scheduleFold(target, limit) {
       if (target === null) return;
       if (!(limit > 0)) {
@@ -1675,55 +1665,63 @@ window.__ModuleLoader__.load({
         target.setAttribute(FOLD_ATTR, "none");
         return;
       }
-      if (target.getAttribute(FOLD_ATTR) === "none") {
-        // 首次测量可能发生在字体/高亮还没就位时，高度变大后再给它一次机会。
-        if (target.scrollHeight <= limit) return;
-        target.removeAttribute(FOLD_ATTR);
+      var state = target.getAttribute(FOLD_ATTR);
+      if (state === "on" || state === "off") return;
+      if (pendingFolds.size === 0) {
+        var schedule = window.requestAnimationFrame ?? ((cb) => window.setTimeout(cb, 0));
+        schedule(flushFolds);
       }
-      if (target.getAttribute(FOLD_ATTR) !== null) return;
-      var schedule = window.requestAnimationFrame ?? ((cb) => window.setTimeout(cb, 0));
-      schedule(() => {
-        if (disposed || !target.isConnected || target.getAttribute(FOLD_ATTR) !== null) return;
-        if (target.matches(CONTENT) && target.parentElement?.getAttribute(MMD_ATTR) === "diagram") return;
-        if (target.scrollHeight <= limit) {
+      pendingFolds.set(target, limit);
+    }
+
+    /** 同一帧先量完全部内容，再更新折叠状态。 */
+    function flushFolds() {
+      if (disposed) return;
+      var outerTables = [];
+      for (const [target, limit] of pendingFolds) {
+        if (target.hasAttribute(TABLE_DONE_ATTR) && target.querySelector(CONTENT)) {
+          outerTables.push([target, limit]);
+          pendingFolds.delete(target);
+        }
+      }
+      applyFolds(pendingFolds);
+      pendingFolds.clear();
+      if (outerTables.length) applyFolds(outerTables);
+    }
+
+    function applyFolds(targets) {
+      var batch = [];
+      for (const [target, limit] of targets) {
+        if (!target.isConnected) continue;
+        if (target.matches(CONTENT) && target.parentElement?.getAttribute(MMD_ATTR) === "diagram") continue;
+        var folded = target.scrollHeight > limit;
+        var table = folded && target.hasAttribute(TABLE_DONE_ATTR);
+        var center = table ? foldCenter(target) : null;
+        if (table && target.scrollTop !== 0) target.scrollTop = 0;
+        batch.push({ target, limit, folded, center });
+      }
+      for (const { target, limit, folded, center } of batch) {
+        if (!folded) {
           target.setAttribute(FOLD_ATTR, "none");
-          return;
+          continue;
         }
         target.setAttribute(FOLD_ATTR, "on");
         target.classList.add(FOLD_CLASS);
         target.style.setProperty("--md-plus-fold-max-height", limit + "px");
-        if (target.hasAttribute(TABLE_DONE_ATTR)) target.scrollTop = 0;
-        var button = document.createElement("button");
+        const button = document.createElement("button");
         button.type = "button";
         button.className = FOLD_BTN_CLASS;
         button.textContent = t("foldOpen");
         button.setAttribute("aria-expanded", "false");
-        var sync = target.hasAttribute(TABLE_DONE_ATTR)
-          ? () => {
-              // 折叠态按钮绝对定位在滚动内容里，横向滚动后要把中心补回可视区域；
-              // 展开态按钮在文档流末尾，横向居中交给 sticky，清掉折叠态留下的内联 left。
-              if (target.getAttribute(FOLD_ATTR) === "on") {
-                button.style.left = target.scrollLeft + target.clientWidth / 2 + "px";
-              } else {
-                button.style.removeProperty("left");
-              }
-            }
-          : null;
-        if (sync !== null) {
-          target.addEventListener("scroll", sync, { passive: true });
-          watchFoldTarget(target, sync);
+        if (center !== null) {
+          button.style.left = center;
+          watchFoldTarget(target, button);
         }
         button.addEventListener("click", () => {
-          var folded = target.getAttribute(FOLD_ATTR) === "on";
-          target.setAttribute(FOLD_ATTR, folded ? "off" : "on");
-          if (target.hasAttribute(TABLE_DONE_ATTR)) target.scrollTop = 0;
-          button.textContent = folded ? t("foldClose") : t("foldOpen");
-          button.setAttribute("aria-expanded", folded ? "true" : "false");
-          sync?.();
+          setFoldsExpanded([target], target.getAttribute(FOLD_ATTR) === "on");
         });
         target.appendChild(button);
-        sync?.();
-      });
+      }
     }
 
     function scanFolds(blocks, tables) {
@@ -1735,11 +1733,14 @@ window.__ModuleLoader__.load({
         if (diagramKind(block) !== null && view !== "code" && view !== "failed") continue;
         scheduleFold(block.querySelector(CONTENT), codeLimit);
       }
+      var ready = [];
       for (const table of tables) {
         if (closestStreaming(table) !== null) continue;
         decorateTable(table);
         scheduleFold(table, tableLimit);
+        ready.push(table);
       }
+      if (ready.length) freezeTables(ready);
     }
 
     // ── 表格复制 ─────────────────────────────────────────────────────
@@ -2065,94 +2066,98 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function observeTableFreeze(table) {
-      if (tableFreezeTargets.has(table)) return;
-      tableFreezeTargets.add(table);
+    function observeTableFreeze(table, measured) {
       if (typeof window.ResizeObserver !== "function") return;
-      if (tableFreezeObserver === null) {
-        tableFreezeObserver = new window.ResizeObserver((entries) => {
-          for (const entry of entries) {
-            if (!entry.target.isConnected) {
-              releaseTable(entry.target);
-              continue;
-            }
-            applyTableFreeze(entry.target);
-          }
-        });
+      var previous = tableFreezeTargets.get(table);
+      if (previous) {
+        for (const item of previous) {
+          if (!measured.has(item)) tableFreezeObserver.unobserve(item);
+        }
       }
-      tableFreezeObserver.observe(table);
-    }
-
-    /** 按设置给前 N 行 / 前 M 列加吸顶标记，偏移量按实际行列尺寸算。 */
-    function applyTableFreeze(table) {
-      var dataTable = table.querySelector("table");
-      if (dataTable === null) return;
-      var settings = readSettings();
-      var freezeRows = Math.max(0, Math.min(5, Number(settings.freezeRows) || 0));
-      var freezeCols = Math.max(0, Math.min(5, Number(settings.freezeCols) || 0));
-      var width = dataTable.scrollWidth;
-      var height = dataTable.scrollHeight;
-      var hasFrozenCells =
-        dataTable.querySelector("." + FREEZE_ROW_CLASS + ",." + FREEZE_COL_CLASS) !== null;
-      var state = tableFreezeState.get(table);
-      if (
-        state !== undefined &&
-        state.rows === freezeRows &&
-        state.cols === freezeCols &&
-        state.width === width &&
-        state.height === height &&
-        ((freezeRows === 0 && freezeCols === 0) || hasFrozenCells)
-      ) {
+      if (measured.size === 0) {
+        tableFreezeTargets.delete(table);
         return;
       }
-      clearTableFreeze(table);
-      tableFreezeState.set(table, { rows: freezeRows, cols: freezeCols, width, height });
-      if (freezeRows === 0 && freezeCols === 0) return;
-      var rows = Array.from(dataTable.rows);
-      var top = 0;
-      for (var rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
-        var row = rows[rowIndex];
-        var cells = Array.from(row.cells);
-        var frozenRow = rowIndex < freezeRows;
-        if (frozenRow) {
-          for (const cell of cells) cell.classList.add(FREEZE_ROW_CLASS);
+      if (tableFreezeObserver === null) {
+        tableFreezeObserver = new window.ResizeObserver((entries) => {
+          var resized = new Set();
+          for (const { target } of entries) {
+            var wrapper = target.closest("table")?.parentElement;
+            if (!tableFreezeTargets.has(wrapper)) continue;
+            if (!wrapper.isConnected) releaseTable(wrapper);
+            else resized.add(wrapper);
+          }
+          if (resized.size) freezeTables(resized);
+        });
+      }
+      for (const item of measured) {
+        if (!previous?.has(item)) tableFreezeObserver.observe(item, { box: "border-box" });
+      }
+      tableFreezeTargets.set(table, measured);
+    }
+
+    function freezeOffsets(items, count, dimension, measured) {
+      var offsets = [];
+      var offset = 0;
+      for (var i = 0; i < count && i < items.length; i++) {
+        if (i > 0) {
+          measured.add(items[i - 1]);
+          offset += items[i - 1].getBoundingClientRect()[dimension];
         }
-        var left = 0;
-        for (var cellIndex = 0; cellIndex < cells.length; cellIndex += 1) {
-          var cell = cells[cellIndex];
-          if (frozenRow) cell.style.top = top + "px";
-          if (cellIndex < freezeCols) {
-            cell.classList.add(FREEZE_COL_CLASS);
-            if (frozenRow) cell.classList.add(FREEZE_CROSS_CLASS);
-            cell.style.left = left + "px";
-            left += cell.getBoundingClientRect().width;
+        offsets.push(offset);
+      }
+      return offsets;
+    }
+
+    /** 冻结首行、首列的偏移固定为零。 */
+    function freezeTables(tables) {
+      var { freezeRows, freezeCols } = readSettings();
+      var batch = [];
+      for (const table of tables) {
+        var rows = table.querySelector("table")?.rows;
+        if (!rows) continue;
+        var measured = new Set();
+        var tops = freezeOffsets(rows, freezeRows, "height", measured);
+        var lefts = freezeCols > 1
+          ? Array.from(rows, (row) => freezeOffsets(row.cells, freezeCols, "width", measured))
+          : null;
+        observeTableFreeze(table, measured);
+        batch.push({ table, rows, tops, lefts });
+      }
+      for (const { table, rows, tops, lefts } of batch) {
+        clearTableFreeze(table);
+        var rowCount = freezeCols ? rows.length : tops.length;
+        for (var i = 0; i < rowCount; i++) {
+          var cells = rows[i].cells;
+          var frozenRow = i < tops.length;
+          var cellCount = frozenRow ? cells.length : Math.min(freezeCols, cells.length);
+          for (var j = 0; j < cellCount; j++) {
+            var cell = cells[j];
+            if (frozenRow) {
+              cell.classList.add(FREEZE_ROW_CLASS);
+              cell.style.top = tops[i] + "px";
+            }
+            if (j < freezeCols) {
+              cell.classList.add(FREEZE_COL_CLASS);
+              if (frozenRow) cell.classList.add(FREEZE_CROSS_CLASS);
+              cell.style.left = (lefts === null ? 0 : lefts[i][j]) + "px";
+            }
           }
         }
-        if (frozenRow) top += row.getBoundingClientRect().height;
       }
-      observeTableFreeze(table);
     }
 
     function releaseTable(table) {
       if (foldTargets.has(table)) resetFold(table);
-      if (tableFreezeTargets.delete(table)) tableFreezeObserver?.unobserve(table);
-      tableFreezeState.delete(table);
-    }
-
-    function applyTableFreezeSettings() {
-      tableFreezeState = new WeakMap();
-      for (const table of document.querySelectorAll(TABLE)) applyTableFreeze(table);
+      if (tableFreezeTargets.has(table)) observeTableFreeze(table, new Set());
     }
 
     function decorateTable(table) {
       var dataTable = table.querySelector("table");
       if (dataTable === null) return;
-      applyTableFreeze(table);
-      // React 重渲染表格时可能把我们插的 caption 收走，不能只看一次标记
       var first = dataTable.firstElementChild;
       if (first !== null && first.classList.contains(TABLE_TOOLS_CLASS)) return;
       table.setAttribute(TABLE_DONE_ATTR, "1");
-      // 用 caption 承载按钮：caption 粘在表格可视区域右侧，按钮组不会随横向滚动跑掉
       var tools = document.createElement("caption");
       tools.className = TABLE_TOOLS_CLASS;
       var group = document.createElement("span");
@@ -2356,24 +2361,28 @@ window.__ModuleLoader__.load({
       scanFolds(document.querySelectorAll(BLOCK), document.querySelectorAll(TABLE));
     }
 
-    /** 统一改一个折叠目标的状态，按钮文字和表格按钮位置跟着更新。 */
-    function setFoldExpanded(target, expanded) {
-      var state = target.getAttribute(FOLD_ATTR);
-      if (state !== "on" && state !== "off") return;
-      target.setAttribute(FOLD_ATTR, expanded ? "off" : "on");
-      if (target.hasAttribute(TABLE_DONE_ATTR)) target.scrollTop = 0;
-      var button = target.querySelector("." + FOLD_BTN_CLASS);
-      if (button !== null) {
-        button.textContent = expanded ? t("foldClose") : t("foldOpen");
-        button.setAttribute("aria-expanded", expanded ? "true" : "false");
+    function setFoldsExpanded(targets, expanded) {
+      var batch = [];
+      for (const target of targets) {
+        var state = target.getAttribute(FOLD_ATTR);
+        if (state !== "on" && state !== "off") continue;
+        var table = foldTargets.has(target);
+        if (table && target.scrollTop !== 0) target.scrollTop = 0;
+        batch.push({ target, left: table && !expanded ? foldCenter(target) : "" });
       }
-      foldSyncs.get(target)?.();
+      for (const { target, left } of batch) {
+        target.setAttribute(FOLD_ATTR, expanded ? "off" : "on");
+        var button = target.querySelector(":scope > ." + FOLD_BTN_CLASS);
+        if (button !== null) {
+          button.style.left = left;
+          button.textContent = expanded ? t("foldClose") : t("foldOpen");
+          button.setAttribute("aria-expanded", expanded ? "true" : "false");
+        }
+      }
     }
 
     function setAllFolds(expanded) {
-      for (const target of document.querySelectorAll("[" + FOLD_ATTR + "]")) {
-        setFoldExpanded(target, expanded);
-      }
+      setFoldsExpanded(document.querySelectorAll("[" + FOLD_ATTR + "]"), expanded);
     }
 
     function exportSettings() {
@@ -2683,7 +2692,7 @@ window.__ModuleLoader__.load({
         }
         applyCodeFontSize();
         if (previous.freezeRows !== next.freezeRows || previous.freezeCols !== next.freezeCols) {
-          applyTableFreezeSettings();
+          freezeTables(document.querySelectorAll(TABLE));
         }
         if (previous.diagramRenderMode !== next.diagramRenderMode) {
           applyDiagramRenderMode(next.diagramRenderMode);
@@ -2998,14 +3007,14 @@ window.__ModuleLoader__.load({
           }
           pending.clear();
           pendingRoots.clear();
-          for (const target of [...foldTargets]) resetFold(target);
-          for (const table of [...tableFreezeTargets]) clearTableFreeze(table);
+          pendingFolds.clear();
+          for (const target of foldTargets.keys()) resetFold(target);
+          for (const table of tableFreezeTargets.keys()) clearTableFreeze(table);
           tableFreezeTargets.clear();
           if (tableFreezeObserver !== null) {
             tableFreezeObserver.disconnect();
             tableFreezeObserver = null;
           }
-          tableFreezeState = new WeakMap();
           for (const table of document.querySelectorAll(TABLE)) clearTableFreeze(table);
           observer.disconnect();
           document.removeEventListener("click", onDocumentClick, true);
