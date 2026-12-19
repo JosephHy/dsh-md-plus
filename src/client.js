@@ -24,6 +24,8 @@ window.__ModuleLoader__.load({
     var MMD_GLOBAL = "__DSH_MD_PLUS_MMD__";
 
     var BLOCK = ".md-code-block";
+    var SCAN_ITEM = BLOCK + ", table";
+    var SETTINGS_SCOPE = '[class*="_markdown_"], ' + BLOCK;
     var CONTENT = "[data-code-block-content]";
     var BANNER = "[data-code-block-banner]";
     var HOST_CLASS = "md-plus-hl";
@@ -770,6 +772,7 @@ window.__ModuleLoader__.load({
 
     var scripts = new Map();
     var pending = new Set();
+    var pendingRoots = new Set();
     var foldSyncs = new WeakMap();
     var foldTargets = new Set();
     var foldResizeObserver = null;
@@ -779,8 +782,6 @@ window.__ModuleLoader__.load({
     var cacheKeys = new WeakMap();
     var semanticStates = new WeakMap();
     var timer = null;
-    var rescanQueued = false;
-    var injected = new Set();
     var tableFreezeObserver = null;
     var tableFreezeTargets = new Set();
     var tableFreezeState = new WeakMap();
@@ -968,6 +969,8 @@ window.__ModuleLoader__.load({
             ", ." +
             MMD_CLASS +
             ", ." +
+            MMD_CLASS + "-error" +
+            ", ." +
             FOLD_BTN_CLASS +
             ", ." +
             TABLE_TOOLS_CLASS +
@@ -991,61 +994,88 @@ window.__ModuleLoader__.load({
       return element?.closest?.("[data-streaming]") ?? null;
     }
 
-    function schedule(block) {
+    function schedule(item) {
       if (disposed) return;
-      if (block !== undefined) pending.add(block);
-      else rescanQueued = true;
-      if (timer !== null) return;
-      timer = window.setTimeout(flush, DEBOUNCE_MS);
+      if (item !== undefined) pending.add(item);
+      if (timer === null) timer = window.setTimeout(flush, DEBOUNCE_MS);
     }
 
     function flush() {
       timer = null;
       if (disposed) return;
-      for (const node of injected) {
-        if (!node.isConnected) injected.delete(node);
+      var checkSettings = false;
+      for (const root of pendingRoots) {
+        var parent = root.parentElement;
+        while (parent !== null && !pendingRoots.has(parent)) parent = parent.parentElement;
+        if (parent !== null) continue;
+        if (!checkSettings) {
+          checkSettings = root.classList.contains(SETTINGS_BTN_CLASS) ||
+            root.matches(SETTINGS_SCOPE) || root.querySelector(SETTINGS_SCOPE) !== null;
+        }
+        if (!root.isConnected) {
+          if (root.hasAttribute(TABLE_DONE_ATTR)) releaseTable(root);
+          for (const table of root.querySelectorAll("[" + TABLE_DONE_ATTR + "]")) releaseTable(table);
+          continue;
+        }
+        if (closestStreaming(root) !== null || isOurs(root)) continue;
+        if (root.matches(SCAN_ITEM)) pending.add(root);
+        for (const item of root.querySelectorAll(SCAN_ITEM)) pending.add(item);
       }
-      cleanupFoldTargets();
-      cleanupTableFreezeTargets();
+      pendingRoots.clear();
       diagramKindCache = new WeakMap();
       semanticKindCache = new WeakMap();
-      if (rescanQueued) {
-        rescanQueued = false;
-        for (const block of document.querySelectorAll(BLOCK)) pending.add(block);
+      var blocks = [];
+      var tables = new Set();
+      for (const item of pending) {
+        if (!item.isConnected || closestStreaming(item) !== null || isOurs(item)) continue;
+        if (item.matches(BLOCK)) blocks.push(item);
+        else if (item.parentElement?.matches(TABLE)) tables.add(item.parentElement);
       }
-      var batch = Array.from(pending);
       pending.clear();
-      for (const block of batch) {
-        if (closestStreaming(block) !== null) continue;
+      for (const block of blocks) {
         decorate(block);
         void enhance(block);
         enhanceSemantic(block);
       }
-      scanFolds();
-      // 宿主重渲染可能把整块 body 换掉，设置入口跟着补回来
-      ensureSettingsButton();
+      scanFolds(blocks, tables);
+      if (checkSettings) ensureSettingsButton();
     }
 
     function onMutations(records) {
+      var themeChanged = false;
       for (const record of records) {
-        // 主题换了：SVG 里的颜色是烘死的，只能整批重画
-        if (record.type === "attributes" && record.attributeName === "data-ds-dark-theme") {
-          redrawDiagrams();
-          return;
+        if (record.attributeName === "data-ds-dark-theme") {
+          themeChanged = true;
+          continue;
         }
-        if (closestStreaming(record.target) !== null) continue;
-        if (isOurs(record.target)) continue;
-        var added = record.addedNodes;
-        var oursOnly = added.length > 0;
-        for (const node of added) {
-          if (isOurs(node)) continue;
-          oursOnly = false;
-          break;
+        var target = record.target.nodeType === 1 ? record.target : record.target.parentElement;
+        if (target === null || isOurs(target)) continue;
+        var item = target.closest(SCAN_ITEM);
+        var inBlock = item?.matches(BLOCK);
+        if (record.removedNodes.length && !inBlock) {
+          for (const node of record.removedNodes) {
+            if (node.nodeType === 1 && !node.isConnected) pendingRoots.add(node);
+          }
+          if (target.hasAttribute(TABLE_DONE_ATTR) && !target.matches(TABLE)) releaseTable(target);
         }
-        if (oursOnly) continue;
-        schedule();
-        return;
+        if (!target.isConnected || closestStreaming(target) !== null) continue;
+
+        // 定稿时扫描整条消息；表格内也可能新增代码块。
+        if (record.attributeName === "data-streaming") {
+          pendingRoots.add(target);
+        } else if (record.type === "childList") {
+          var changed = record.removedNodes.length > 0;
+          for (const node of record.addedNodes) {
+            if (isOurs(node)) continue;
+            changed = true;
+            if (!inBlock && node.nodeType === 1) pendingRoots.add(node);
+          }
+          if (!changed) continue;
+        }
+        if (item !== null) pending.add(item);
       }
+      if (themeChanged) redrawDiagrams();
+      if (pending.size || pendingRoots.size) schedule();
     }
 
     function isDiagramRendered(block) {
@@ -1054,9 +1084,10 @@ window.__ModuleLoader__.load({
 
     function redrawDiagrams() {
       for (const block of document.querySelectorAll("[" + MMD_ATTR + "]")) {
-        if (isDiagramRendered(block)) cacheKeys.delete(block);
+        if (!isDiagramRendered(block)) continue;
+        cacheKeys.delete(block);
+        schedule(block);
       }
-      schedule();
     }
 
     function showDiagram(block) {
@@ -1097,9 +1128,9 @@ window.__ModuleLoader__.load({
         } else if (!isDiagramRendered(block)) {
           cacheKeys.delete(block);
           block.removeAttribute(MMD_ATTR);
+          schedule(block);
         }
       }
-      schedule();
     }
 
     /** 插件往头部插的按钮：普通块有换行和下载，mermaid 块多两颗缩放。 */
@@ -1198,7 +1229,6 @@ window.__ModuleLoader__.load({
       for (const existing of action.querySelectorAll("." + BTN_CLASS)) {
         if (specs.some((spec) => existing.classList.contains(spec.cls))) continue;
         existing.remove();
-        injected.delete(existing);
       }
       var next = copy;
       for (let i = specs.length - 1; i >= 0; i--) {
@@ -1216,7 +1246,6 @@ window.__ModuleLoader__.load({
             created.setAttribute("aria-label", themeText);
           }
           created.addEventListener("click", () => spec.run(block, created));
-          injected.add(created);
         }
         if (spec.cls === TOGGLE_CLASS) {
           var title = t(view === "code" ? "showDiagram" : spec.titleKey);
@@ -1635,13 +1664,6 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /** 长表被宿主卸载时不会走 resetFold，扫描一轮把脱离文档的目标收掉。 */
-    function cleanupFoldTargets() {
-      for (const target of foldTargets) {
-        if (!target.isConnected) resetFold(target);
-      }
-    }
-
     /**
      * 超过阈值才折叠，避免短代码块也被加按钮。
      * 用 rAF 等宿主把最终高度排出来再量；量到一次就记 none/on，不再重复。
@@ -1704,17 +1726,16 @@ window.__ModuleLoader__.load({
       });
     }
 
-    /** 扫一遍代码块和表格，图表在 applyDiagram 里单独处理。 */
-    function scanFolds() {
+    function scanFolds(blocks, tables) {
       var codeLimit = foldLimit("code");
       var tableLimit = foldLimit("table");
-      for (const block of document.querySelectorAll(BLOCK)) {
+      for (const block of blocks) {
         if (closestStreaming(block) !== null) continue;
         var view = block.getAttribute(MMD_ATTR);
         if (diagramKind(block) !== null && view !== "code" && view !== "failed") continue;
         scheduleFold(block.querySelector(CONTENT), codeLimit);
       }
-      for (const table of document.querySelectorAll(TABLE)) {
+      for (const table of tables) {
         if (closestStreaming(table) !== null) continue;
         decorateTable(table);
         scheduleFold(table, tableLimit);
@@ -2052,7 +2073,7 @@ window.__ModuleLoader__.load({
         tableFreezeObserver = new window.ResizeObserver((entries) => {
           for (const entry of entries) {
             if (!entry.target.isConnected) {
-              cleanupTableFreezeTargets();
+              releaseTable(entry.target);
               continue;
             }
             applyTableFreeze(entry.target);
@@ -2112,13 +2133,10 @@ window.__ModuleLoader__.load({
       observeTableFreeze(table);
     }
 
-    function cleanupTableFreezeTargets() {
-      for (const table of tableFreezeTargets) {
-        if (table.isConnected) continue;
-        if (tableFreezeObserver !== null) tableFreezeObserver.unobserve(table);
-        tableFreezeTargets.delete(table);
-        tableFreezeState.delete(table);
-      }
+    function releaseTable(table) {
+      if (foldTargets.has(table)) resetFold(table);
+      if (tableFreezeTargets.delete(table)) tableFreezeObserver?.unobserve(table);
+      tableFreezeState.delete(table);
     }
 
     function applyTableFreezeSettings() {
@@ -2335,7 +2353,7 @@ window.__ModuleLoader__.load({
         resetFold(viewport);
         scheduleFold(viewport, diagramLimit);
       }
-      scanFolds();
+      scanFolds(document.querySelectorAll(BLOCK), document.querySelectorAll(TABLE));
     }
 
     /** 统一改一个折叠目标的状态，按钮文字和表格按钮位置跟着更新。 */
@@ -2664,7 +2682,9 @@ window.__ModuleLoader__.load({
           /* 存不下时保留这次会话的内存副本 */
         }
         applyCodeFontSize();
-        applyTableFreezeSettings();
+        if (previous.freezeRows !== next.freezeRows || previous.freezeCols !== next.freezeCols) {
+          applyTableFreezeSettings();
+        }
         if (previous.diagramRenderMode !== next.diagramRenderMode) {
           applyDiagramRenderMode(next.diagramRenderMode);
         }
@@ -2696,7 +2716,7 @@ window.__ModuleLoader__.load({
     function ensureSettingsButton() {
       var existing = document.querySelector("." + SETTINGS_BTN_CLASS);
       // 设置页、登录页没有 Markdown 内容，不往那种页面挂齿轮；离开聊天页时把旧齿轮摘掉
-      if (document.querySelector('[class*="_markdown_"], .md-code-block') === null) {
+      if (document.querySelector(SETTINGS_SCOPE) === null) {
         existing?.remove();
         return;
       }
@@ -2957,7 +2977,6 @@ window.__ModuleLoader__.load({
         themeCache = null;
         injectStyle();
         applyCodeFontSize();
-        applyTableFreezeSettings();
         ensureSettingsButton();
         var root = document.body ?? document.documentElement;
         document.addEventListener("click", onDocumentClick, true);
@@ -2969,6 +2988,7 @@ window.__ModuleLoader__.load({
           attributes: true,
           attributeFilter: ["data-streaming", "data-ds-dark-theme"],
         });
+        pendingRoots.add(root);
         schedule();
         return () => {
           disposed = true;
@@ -2977,7 +2997,7 @@ window.__ModuleLoader__.load({
             timer = null;
           }
           pending.clear();
-          rescanQueued = false;
+          pendingRoots.clear();
           for (const target of [...foldTargets]) resetFold(target);
           for (const table of [...tableFreezeTargets]) clearTableFreeze(table);
           tableFreezeTargets.clear();
@@ -2989,8 +3009,6 @@ window.__ModuleLoader__.load({
           for (const table of document.querySelectorAll(TABLE)) clearTableFreeze(table);
           observer.disconnect();
           document.removeEventListener("click", onDocumentClick, true);
-          for (const node of injected) node.remove();
-          injected.clear();
           for (const node of document.querySelectorAll("." + BTN_CLASS)) node.remove();
           for (const node of document.querySelectorAll("." + HOST_CLASS)) node.remove();
           for (const node of document.querySelectorAll("." + SEMANTIC_CLASS)) node.remove();

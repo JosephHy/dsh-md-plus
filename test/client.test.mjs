@@ -1194,9 +1194,9 @@ test("卸载时连按钮一起摘掉", async () => {
 
 // ── 表格增强、图片放大、设置面板与国际化 ─────────────────────────────
 
-function tableHtml() {
+function tableHtml(id = "copy-table") {
   return (
-    '<div class="_markdown_x"><div id="copy-table"><table>' +
+    `<div class="_markdown_x"><div id="${id}"><table>` +
     "<thead><tr><th>名称</th><th>数量</th></tr></thead>" +
     "<tbody><tr><td>苹果</td><td>2</td></tr><tr><td>香蕉, 大</td><td>3</td></tr></tbody>" +
     "</table></div></div>"
@@ -1211,6 +1211,130 @@ function stubClipboard() {
   });
   return copied;
 }
+
+test("增量扫描只检查变动的代码块和表格，普通文字不触发历史内容检查", async (t) => {
+  mount();
+  document.body.innerHTML =
+    '<p id="counter">0</p><section id="history">' + codeBlockHtml("dart", "final a = 1;") +
+    tableHtml("history-table") + '</section><section id="latest">' + codeBlockHtml("gdscript", "var b = 2") +
+    tableHtml() + "</section>";
+  await settle();
+  const history = document.querySelector("#history");
+  const latest = document.querySelector("#latest");
+  const block = t.mock.method(history.querySelector(".md-code-block"), "querySelector");
+  const table = t.mock.method(history.querySelector("table"), "querySelector");
+  const page = t.mock.method(document, "querySelectorAll");
+
+  document.querySelector("#counter").firstChild.data = "1";
+  await settle();
+  document.querySelector("#counter").textContent = "2";
+  latest.querySelector("code").firstChild.data = "var b = 3";
+  latest.querySelector("table caption").remove();
+  await settle();
+  assert.match(latest.querySelector(".md-plus-hl").textContent, /b = 3/);
+  assert.ok(latest.querySelector("caption.md-plus-table-tools"));
+  assert.equal(block.mock.callCount(), 0, "不查询历史代码块");
+  assert.equal(table.mock.callCount(), 0, "不检查历史表格的冻结状态");
+  assert.equal(page.mock.calls.filter(({ arguments: [selector] }) =>
+    selector.includes(".md-code-block") || selector.includes("table")).length, 0, "不枚举整页代码块或表格");
+});
+
+test("增量扫描合并同批新增内容，识别根节点和嵌套内容，跳过已移除的消息", async () => {
+  mount();
+  document.body.innerHTML = '<main class="_markdown_x"><div id="target"></div></main>';
+  await settle();
+  const main = document.querySelector("main");
+  const before = mermaidStub.calls.length;
+  main.insertAdjacentHTML("beforeend", codeBlockHtml("mermaid", "flowchart LR\nA --> B"));
+  const message = document.createElement("section");
+  main.appendChild(message);
+  message.innerHTML = codeBlockHtml("gdscript", "var added = 1") + tableHtml();
+  const target = main.querySelector("#target");
+  target.innerHTML = "<table><tbody><tr><td>新增</td></tr></tbody></table>";
+  main.insertAdjacentHTML("afterbegin", codeBlockHtml("mermaid", "flowchart LR\nX --> Y"));
+  const removed = main.firstElementChild;
+  removed.remove();
+  await settle();
+  assert.equal(mermaidStub.calls.length, before + 1);
+  assert.equal(tagOf(removed.querySelector(".md-plus-btn")), "null");
+  assert.equal(main.querySelectorAll(".md-plus-mmd svg").length, 1);
+  assert.ok(message.querySelector(".md-plus-hl"));
+  assert.equal(main.querySelectorAll(".md-plus-table-tools").length, 2);
+  assert.ok(target.querySelector(".md-plus-freeze-row"));
+});
+
+test("增量扫描同时处理主题变化和流式定稿，保留未变动的普通代码和表格", async (t) => {
+  mount();
+  document.body.innerHTML = codeBlockHtml("mermaid", "flowchart LR\n A --> B") +
+    '<section id="old">' + codeBlockHtml("dart", "final a = 1;") + tableHtml() + "</section>";
+  await settle();
+  const old = document.querySelector("#old");
+  const block = t.mock.method(old.querySelector(".md-code-block"), "querySelector");
+  const table = t.mock.method(old.querySelector("table"), "querySelector");
+  const stream = document.createElement("div");
+  stream.setAttribute("data-streaming", "true");
+  document.body.appendChild(stream);
+  stream.innerHTML = codeBlockHtml("gdscript", "var incoming = 1") + tableHtml("stream-table");
+  await settle();
+  assert.equal(tagOf(stream.querySelector(".md-plus-btn")), "null");
+  assert.equal(tagOf(stream.querySelector(".md-plus-table-tools")), "null");
+  const before = mermaidStub.calls.length;
+  try {
+    document.body.setAttribute("data-ds-dark-theme", "");
+    stream.removeAttribute("data-streaming");
+    await settle();
+    assert.ok(stream.querySelector(".md-plus-hl"));
+    assert.ok(stream.querySelector(".md-plus-table-tools"));
+    assert.equal(mermaidStub.calls.length, before + 1);
+    assert.equal(mermaidStub.calls.at(-1).dark, true);
+    assert.equal(block.mock.callCount(), 0);
+    assert.equal(table.mock.callCount(), 0);
+  } finally {
+    document.body.removeAttribute("data-ds-dark-theme");
+  }
+});
+
+test("增量扫描在消息替换后释放旧表格监听，保留其他消息的折叠与冻结", async (t) => {
+  mount();
+  const observe = t.mock.method(window.ResizeObserver.prototype, "observe");
+  const unobserve = t.mock.method(window.ResizeObserver.prototype, "unobserve");
+  document.body.innerHTML = tableHtml("retained") + '<section id="old">' +
+    codeBlockHtml("dart", "final value = 1;") + tableHtml("removed") + "</section>";
+  const old = document.querySelector("#old");
+  const code = old.querySelector("[data-code-block-content]");
+  const removed = old.querySelector("#removed");
+  const retained = document.querySelector("#retained");
+  for (const el of [code, removed, retained]) {
+    Object.defineProperty(el, "scrollHeight", { value: 900, configurable: true });
+  }
+  await settle();
+  const count = (fn, target) => fn.mock.calls.filter((call) => call.arguments[0] === target).length;
+  assert.equal(code.getAttribute("data-md-plus-fold"), "on");
+  assert.equal(count(observe, code), 0, "代码折叠不注册表格监听");
+  assert.equal(count(observe, removed), 2, "分别观察表格冻结和折叠");
+  const replacement = document.createElement("section");
+  replacement.innerHTML = codeBlockHtml("gdscript", "var result = 1") + tableHtml("added");
+  old.replaceWith(replacement);
+  await settle();
+  assert.equal(count(unobserve, removed), 2);
+  assert.equal(count(unobserve, retained), 0);
+  assert.equal(removed.hasAttribute("data-md-plus-fold"), false);
+  assert.equal(retained.getAttribute("data-md-plus-fold"), "on");
+  assert.ok(retained.querySelector(".md-plus-freeze-row"));
+  assert.ok(replacement.querySelector(".md-plus-hl"));
+  assert.ok(replacement.querySelector(".md-plus-table-tools"));
+});
+
+test("增量扫描处理表格单元格中新插入的代码块", async () => {
+  mount();
+  document.body.innerHTML = tableHtml();
+  await settle();
+  const cell = document.querySelector("td");
+  cell.innerHTML = codeBlockHtml("gdscript", "var inside = 1");
+  await settle();
+  assert.ok(cell.querySelector(".md-plus-hl"));
+  assert.ok(cell.querySelector(".md-plus-download"));
+});
 
 test("表格默认冻结 1 行表头、不冻结列", async () => {
   mount();
