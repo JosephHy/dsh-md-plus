@@ -1212,6 +1212,109 @@ function stubClipboard() {
   return copied;
 }
 
+test("会话代码块按实测高度占位，内容或宽度改变后重新测量，移除和卸载时释放", async (t) => {
+  const original = window.ResizeObserver;
+  const watched = new Map();
+  window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(el) { watched.set(el, this); }
+    unobserve(el) { watched.delete(el); }
+    disconnect() {
+      for (const [el, owner] of watched) if (owner === this) watched.delete(el);
+    }
+  };
+  t.after(() => { window.ResizeObserver = original; });
+  const resize = (target, width, height) => {
+    const owner = watched.get(target);
+    assert.ok(owner);
+    owner.callback([{ target, contentRect: { width, height } }], owner);
+  };
+  const height = (el) => el.style.getPropertyValue("--md-plus-block-height");
+  const effects = [];
+  document.body.innerHTML = "";
+  window.localStorage.clear();
+  api.apply({ effect: (fn) => effects.push(fn()) });
+  document.body.innerHTML = codeBlockHtml("js", "outside") +
+    '<section data-conversation-scroll>' + codeBlockHtml("js", "first") +
+    codeBlockHtml("js", "second") + '<div data-streaming>' + codeBlockHtml("js", "stream") + "</div></section>";
+  const [outside, first, second, stream] = document.querySelectorAll(".md-code-block");
+  Object.defineProperty(second.querySelector("[data-code-block-content]"), "scrollHeight", { value: 950 });
+  await settle();
+  assert.equal(watched.has(outside), false);
+  assert.equal(watched.has(stream), false);
+  resize(first, 600, 0);
+  assert.equal(first.classList.contains("md-plus-sized"), false);
+  resize(first, 600, 112.5);
+  resize(second, 600, 514);
+  assert.equal(height(first), "112.5px");
+  assert.equal(first.classList.contains("md-plus-sized"), true);
+  assert.match(stylesheet(), /\[data-conversation-scroll\] \.md-plus-sized[^{]*\{content-visibility:auto;contain-intrinsic-block-size:var\(--md-plus-block-height\)/);
+
+  first.querySelector("code").textContent = "short";
+  await settle();
+  assert.equal(height(first), "");
+  assert.equal(height(second), "514px");
+  resize(first, 600, 76);
+  stream.parentElement.removeAttribute("data-streaming");
+  await settle();
+  resize(stream, 600, 84);
+  assert.equal(height(stream), "84px");
+  resize(first, 320, 76);
+  await new Promise((resolve) => window.requestAnimationFrame(resolve));
+  assert.equal(height(first), "");
+  resize(first, 320, 95);
+  assert.equal(height(first), "95px");
+
+  const toggle = second.querySelector(".md-plus-fold-toggle");
+  toggle.click();
+  assert.equal(height(second), "");
+  assert.equal(watched.has(second), false);
+  toggle.click();
+  resize(second, 320, 514);
+  assert.equal(height(second), "514px");
+  second.remove();
+  await settle();
+  assert.equal(watched.has(second), false);
+  assert.equal(height(second), "");
+  resize(first, 700, 95);
+  first.remove();
+  effects[0]();
+  await new Promise((resolve) => window.requestAnimationFrame(resolve));
+  assert.equal(watched.size, 0);
+  assert.equal(height(first), "");
+  assert.equal(first.classList.contains("md-plus-sized"), false);
+});
+
+test("会话仅给折叠表格按阈值占位，表格内的代码块不独立占位", async (t) => {
+  mount({ foldTable: 380 });
+  const observe = t.mock.method(window.ResizeObserver.prototype, "observe");
+  document.body.innerHTML = '<section data-conversation-scroll>' + tableHtml() + tableHtml("collapsed") + "</section>";
+  const table = document.querySelector("#copy-table");
+  const collapsed = document.querySelector("#collapsed");
+  table.querySelector("td").innerHTML = codeBlockHtml("js", "nested");
+  for (const wrapper of [table, collapsed]) {
+    Object.defineProperty(wrapper, "scrollHeight", { value: 650, writable: true });
+  }
+  await settle();
+  assert.equal(observe.mock.calls.some(({ arguments: [el] }) => el.matches(".md-code-block")), false);
+  assert.equal(table.style.getPropertyValue("--md-plus-fold-max-height"), "380px");
+  assert.match(stylesheet(), /\[data-conversation-scroll\] \[data-md-plus-table\]\[data-md-plus-fold="on"\][^{]*\{content-visibility:auto;contain-intrinsic-block-size:var\(--md-plus-fold-max-height\)/);
+  table.querySelector(".md-plus-fold-toggle").click();
+  assert.equal(table.getAttribute("data-md-plus-fold"), "off");
+  collapsed.scrollHeight = 118;
+  collapsed.querySelector("tbody").lastElementChild.remove();
+  Object.defineProperty(table.querySelector("table"), "offsetHeight", { value: 118 });
+  table.scrollHeight = 154;
+  table.querySelector("tbody").lastElementChild.remove();
+  await settle();
+  assert.equal(collapsed.getAttribute("data-md-plus-fold"), "none");
+  assert.equal(table.getAttribute("data-md-plus-fold"), "off", "更新表格时保留手动展开状态");
+  table.querySelector(".md-plus-fold-toggle").click();
+  assert.equal(table.getAttribute("data-md-plus-fold"), "none");
+  assert.equal(table.style.getPropertyValue("--md-plus-fold-max-height"), "");
+  assert.equal(tagOf(table.querySelector(".md-plus-fold-toggle")), "null");
+});
+
 test("增量扫描只检查变动的代码块和表格，普通文字不触发历史内容检查", async (t) => {
   mount();
   document.body.innerHTML =
