@@ -1443,6 +1443,37 @@ test("增量扫描处理表格单元格中新插入的代码块", async () => {
   assert.ok(cell.querySelector(".md-plus-download"));
 });
 
+test("表格内已有代码变长时只重算所在表格，保留手动展开状态", async (t) => {
+  mount();
+  document.body.innerHTML = '<section data-conversation-scroll>' + tableHtml("history") + tableHtml() + "</section>";
+  const table = document.querySelector("#copy-table");
+  table.querySelector("td").innerHTML = codeBlockHtml("javascript", "const n = 1;");
+  const content = table.querySelector("[data-code-block-content]");
+  const code = content.querySelector("code");
+  Object.defineProperty(content, "scrollHeight", { value: 41, writable: true });
+  Object.defineProperty(table, "scrollHeight", { value: 171, writable: true });
+  await settle();
+  assert.equal(table.getAttribute("data-md-plus-fold"), "none");
+  const history = t.mock.method(document.querySelector("#history"), "querySelector");
+
+  content.scrollHeight = 1162;
+  table.scrollHeight = 610;
+  code.textContent = "const n = 1;\n".repeat(60);
+  await settle();
+  const toggle = ":scope > .md-plus-fold-toggle";
+  assert.equal(content.getAttribute("data-md-plus-fold"), "on");
+  assert.equal(table.getAttribute("data-md-plus-fold"), "on");
+  assert.equal(content.querySelectorAll(toggle).length, 1);
+  assert.equal(table.querySelectorAll(toggle).length, 1);
+
+  table.querySelector(toggle).click();
+  code.firstChild.data += "const last = 2;";
+  await settle();
+  assert.equal(table.getAttribute("data-md-plus-fold"), "off");
+  assert.equal(table.querySelectorAll(toggle).length, 1);
+  assert.equal(history.mock.callCount(), 0);
+});
+
 test("表格内的代码先折叠，再按折叠后的高度判断外层表格", async () => {
   mount();
   document.body.innerHTML = tableHtml();
