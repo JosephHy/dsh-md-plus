@@ -187,6 +187,8 @@ export function parseDiff(text) {
   let current = null;
   let oldLine = 1;
   let newLine = 1;
+  let oldEnd = 0;
+  let newEnd = 0;
   let sawHunk = false;
   let expectFileHeader = false;
   const fallback = { header: "", oldStart: 1, newStart: 1, lines: [] };
@@ -229,8 +231,10 @@ export function parseDiff(text) {
       }
       expectFileHeader = false;
     }
-    // 没有 diff --git 的多文件 diff 也会用 --- / +++ 开头；成对出现时当文件头跳过。
-    if (raw.startsWith("--- ") && next !== undefined && next.startsWith("+++ ")) {
+    if (
+      raw.startsWith("--- ") && next?.startsWith("+++ ") &&
+      (current === null || oldLine >= oldEnd || newLine >= newEnd)
+    ) {
       expectFileHeader = true;
       continue;
     }
@@ -247,6 +251,8 @@ export function parseDiff(text) {
       hunks.push(current);
       oldLine = current.oldStart;
       newLine = current.newStart;
+      oldEnd = oldLine + Number(header[2] ?? 1);
+      newEnd = newLine + Number(header[4] ?? 1);
       continue;
     }
 

@@ -264,6 +264,88 @@ test("设置面板能改语义视图默认值", async () => {
   assert.equal(block.getAttribute("data-md-plus-semantic"), "on", "保存后当前块应立即切换");
 });
 
+function mockViewport(t) {
+  const original = window.IntersectionObserver;
+  const targets = new Set();
+  let observer;
+  window.IntersectionObserver = class {
+    constructor(callback) {
+      this.callback = callback;
+      observer = this;
+    }
+    observe(target) { targets.add(target); }
+    unobserve(target) { targets.delete(target); }
+    disconnect() { targets.clear(); }
+  };
+  t.after(() => { window.IntersectionObserver = original; });
+  return {
+    targets,
+    enter(target) { observer.callback([{ target, isIntersecting: true }], observer); },
+  };
+}
+
+test("默认 diff 滚入时才生成，使用最新正文并尊重手动选择", async (t) => {
+  const observer = mockViewport(t);
+  window.localStorage.setItem("dsh-md-plus-settings", JSON.stringify({ semanticDefaultView: "semantic" }));
+  const [dispose] = mount({ preserveStorage: true });
+  t.after(dispose);
+  const first = makeBlock("diff", "@@ -1 +1 @@\n-a\n+b");
+  const later = makeBlock("patch", "+old");
+  const manual = makeBlock("diff", "+manual");
+  document.body.append(first, later, manual);
+  await settle();
+
+  assert.equal(document.querySelectorAll(".md-plus-semantic-diff").length, 0);
+  assert.ok(observer.targets.has(first));
+  observer.enter(first);
+  assert.equal(first.querySelectorAll(".md-plus-diff-line").length, 2);
+  assert.equal(later.hasAttribute("data-md-plus-semantic"), false);
+  later.querySelector("code").textContent = "+latest";
+  await settle();
+  assert.equal(later.querySelectorAll(".md-plus-semantic-diff").length, 0);
+  observer.enter(later);
+  assert.match(later.querySelector(".md-plus-diff-line").textContent, /latest/);
+
+  const toggle = manual.querySelector(".md-plus-semantic-toggle");
+  click(toggle);
+  assert.ok(manual.querySelector(".md-plus-semantic-diff"));
+  click(toggle);
+  observer.enter(manual);
+  assert.equal(manual.getAttribute("data-md-plus-semantic"), "off");
+  assert.equal(observer.targets.size, 0);
+});
+
+test("从设置启用默认 diff 时延迟生成，取消、移除和卸载后旧回调无效", async (t) => {
+  const observer = mockViewport(t);
+  const [dispose] = mount();
+  const pending = makeBlock("diff", "+one");
+  const removed = makeBlock("diff", "+two");
+  document.body.append(pending, removed);
+  await settle();
+  const selectDefault = (value) => {
+    click(document.querySelector(".md-plus-settings-btn"));
+    const modal = document.querySelector(".md-plus-settings-modal");
+    modal.querySelector('option[value="semantic"]').parentElement.value = value;
+    click(modal.querySelector(".md-plus-settings-modal-primary"));
+  };
+  selectDefault("semantic");
+  assert.equal(pending.querySelectorAll(".md-plus-semantic-diff").length, 0);
+  assert.equal(observer.targets.size, 2);
+  removed.remove();
+  await settle();
+  assert.equal(observer.targets.has(removed), false);
+  selectDefault("source");
+  assert.equal(observer.targets.size, 0);
+  observer.enter(pending);
+  assert.equal(pending.querySelectorAll(".md-plus-semantic-diff").length, 0);
+  selectDefault("semantic");
+  assert.ok(observer.targets.has(pending));
+  dispose();
+  assert.equal(observer.targets.size, 0);
+  observer.enter(pending);
+  assert.equal(pending.querySelectorAll(".md-plus-semantic-diff").length, 0);
+});
+
 test("Mermaid 块不出现语义视图按钮", async () => {
   mount();
   const block = makeBlock("mermaid", "flowchart LR\n A --> B");

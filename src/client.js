@@ -781,6 +781,7 @@ window.__ModuleLoader__.load({
     var pendingFolds = new Map();
     var foldTargets = new Map();
     var blockObserver = null;
+    var semanticObserver = null;
     var blockWidths = new Map();
     var foldResizeObserver = null;
     var foldResizeHandler = null;
@@ -1006,6 +1007,11 @@ window.__ModuleLoader__.load({
       if (timer === null) timer = window.setTimeout(flush, DEBOUNCE_MS);
     }
 
+    function collectTable(item, tables) {
+      var wrapper = item.closest("table")?.parentElement;
+      if (wrapper?.matches(TABLE)) tables.add(wrapper);
+    }
+
     function flush() {
       timer = null;
       if (disposed) return;
@@ -1019,9 +1025,9 @@ window.__ModuleLoader__.load({
             root.matches(SETTINGS_SCOPE) || root.querySelector(SETTINGS_SCOPE) !== null;
         }
         if (!root.isConnected) {
-          if (blockObserver !== null) {
-            if (root.matches(BLOCK)) clearBlockSize(root);
-            for (const block of root.querySelectorAll(BLOCK)) clearBlockSize(block);
+          if (blockObserver !== null || semanticObserver !== null) {
+            if (root.matches(BLOCK)) releaseBlock(root);
+            for (const block of root.querySelectorAll(BLOCK)) releaseBlock(block);
           }
           if (root.hasAttribute(TABLE_DONE_ATTR)) releaseTable(root);
           for (const table of root.querySelectorAll("[" + TABLE_DONE_ATTR + "]")) releaseTable(table);
@@ -1039,8 +1045,7 @@ window.__ModuleLoader__.load({
       for (const item of pending) {
         if (!item.isConnected || closestStreaming(item) !== null || isOurs(item)) continue;
         if (item.matches(BLOCK)) blocks.push(item);
-        var wrapper = item.closest("table")?.parentElement;
-        if (wrapper?.matches(TABLE)) tables.add(wrapper);
+        collectTable(item, tables);
       }
       pending.clear();
       for (const block of blocks) {
@@ -1614,6 +1619,11 @@ window.__ModuleLoader__.load({
       });
     }
 
+    function releaseBlock(block) {
+      semanticObserver?.unobserve(block);
+      clearBlockSize(block);
+    }
+
     function clearBlockSize(block) {
       blockObserver?.unobserve(block);
       blockWidths.delete(block);
@@ -2016,8 +2026,24 @@ window.__ModuleLoader__.load({
       return root;
     }
 
-    /** 按需构建并缓存一块的语义视图；源码变了就重建。 */
-    function ensureSemanticView(block) {
+    function onSemanticIntersection(entries, observer) {
+      if (observer !== semanticObserver) return;
+      var blocks = [];
+      var tables = new Set();
+      for (const { target, isIntersecting } of entries) {
+        if (!isIntersecting) continue;
+        observer.unobserve(target);
+        if (!target.isConnected || target.hasAttribute(SEMANTIC_ATTR)) continue;
+        semanticKindCache.delete(target);
+        enhanceSemantic(target, true);
+        if (target.getAttribute(SEMANTIC_ATTR) !== "on") continue;
+        blocks.push(target);
+        collectTable(target, tables);
+      }
+      if (blocks.length) scanFolds(blocks, tables);
+    }
+
+    function ensureSemanticView(block, deferDiff = false) {
       var kind = semanticKindOf(block);
       if (kind === null) return null;
       var text = semanticText(block);
@@ -2027,6 +2053,13 @@ window.__ModuleLoader__.load({
       }
 
       previous?.root.remove();
+      if (deferDiff && kind === "diff" && typeof window.IntersectionObserver === "function") {
+        semanticStates.delete(block);
+        block.removeAttribute(SEMANTIC_ATTR);
+        semanticObserver ??= new window.IntersectionObserver(onSemanticIntersection);
+        semanticObserver.observe(block);
+        return null;
+      }
       var root;
       if (text.length > SEMANTIC_MAX_SOURCE) {
         root = semanticNotice(t("semanticTooLarge"));
@@ -2047,9 +2080,11 @@ window.__ModuleLoader__.load({
     }
 
     /** 默认语义模式下自动构建；手动切回源码的块不再被默认值拉回去。 */
-    function enhanceSemantic(block) {
+    function enhanceSemantic(block, visible = false) {
       if (!block.isConnected || closestStreaming(block) !== null) return;
-      if (semanticKindOf(block) === null) {
+      var kind = semanticKindOf(block);
+      if (kind !== "diff") semanticObserver?.unobserve(block);
+      if (kind === null) {
         if (block.hasAttribute(SEMANTIC_ATTR)) {
           semanticStates.get(block)?.root.remove();
           semanticStates.delete(block);
@@ -2059,19 +2094,13 @@ window.__ModuleLoader__.load({
         return;
       }
       var mode = block.getAttribute(SEMANTIC_ATTR);
-      if (mode === null) {
-        if (block.getAttribute(SEMANTIC_MANUAL_ATTR) === "1") return;
-        if (readSettings().semanticDefaultView !== "semantic") return;
-        block.setAttribute(SEMANTIC_ATTR, "on");
-        mode = "on";
-      }
-      if (mode !== "on") return;
-      var state = ensureSemanticView(block);
-      if (state === null || state.error) {
-        // 内容容器还没渲染出来时不要钉死成 off，等下一次 DOM 变更再试。
-        if (block.querySelector(CONTENT) === null) block.removeAttribute(SEMANTIC_ATTR);
-        else block.setAttribute(SEMANTIC_ATTR, "off");
-      }
+      if (mode === "off") return;
+      var manual = block.hasAttribute(SEMANTIC_MANUAL_ATTR);
+      if (mode === null && (manual || readSettings().semanticDefaultView !== "semantic")) return;
+      var state = ensureSemanticView(block, !visible && !manual);
+      if (state === null) return;
+      if (state.error && block.querySelector(CONTENT) === null) block.removeAttribute(SEMANTIC_ATTR);
+      else block.setAttribute(SEMANTIC_ATTR, state.error ? "off" : "on");
     }
 
     function flashButtonTitle(button, text) {
@@ -2103,6 +2132,7 @@ window.__ModuleLoader__.load({
         flashButtonTitle(button, t("semanticRenderFailed"));
         return;
       }
+      semanticObserver?.unobserve(block);
       block.setAttribute(SEMANTIC_ATTR, "on");
       block.setAttribute(SEMANTIC_MANUAL_ATTR, "1");
       if (content !== null) {
@@ -2113,6 +2143,8 @@ window.__ModuleLoader__.load({
 
     /** 设置里的默认值变化后，同步所有没被用户手动切过的块。 */
     function applySemanticSettings() {
+      semanticObserver?.disconnect();
+      semanticObserver = null;
       var mode = readSettings().semanticDefaultView;
       for (const block of document.querySelectorAll(BLOCK)) {
         if (closestStreaming(block) !== null) continue;
@@ -2120,9 +2152,8 @@ window.__ModuleLoader__.load({
         if (block.getAttribute(SEMANTIC_MANUAL_ATTR) === "1") continue;
         var content = block.querySelector(CONTENT);
         if (mode === "semantic") {
-          var state = ensureSemanticView(block);
-          if (state !== null && !state.error) block.setAttribute(SEMANTIC_ATTR, "on");
-          else block.setAttribute(SEMANTIC_ATTR, "off");
+          block.removeAttribute(SEMANTIC_ATTR);
+          enhanceSemantic(block);
         } else {
           block.setAttribute(SEMANTIC_ATTR, "off");
         }
@@ -3096,6 +3127,8 @@ window.__ModuleLoader__.load({
           pending.clear();
           pendingRoots.clear();
           pendingFolds.clear();
+          semanticObserver?.disconnect();
+          semanticObserver = null;
           blockObserver?.disconnect();
           blockObserver = null;
           for (const block of blockWidths.keys()) clearBlockSize(block);

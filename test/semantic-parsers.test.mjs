@@ -175,6 +175,30 @@ test("Diff：多个文件的头不会当成删除行", () => {
   assert.deepEqual(result.stats, { added: 2, removed: 2 });
 });
 
+test("Diff：变更段内与文件头同形的删除和新增保留正文与行号", () => {
+  const result = parseDiff("@@ -1 +1 @@\n--- old\n+++ new");
+  assert.deepEqual(result.stats, { added: 1, removed: 1 });
+  assert.deepEqual(result.hunks[0].lines, [
+    { type: "remove", text: "-- old", oldLine: 1, newLine: null },
+    { type: "add", text: "++ new", oldLine: null, newLine: 1 },
+  ]);
+});
+
+test("Diff：按两侧行数区分变更正文与下一文件头", () => {
+  const result = parseDiff([
+    "--- a/first", "+++ b/first", "@@ -7,3 +9,2 @@", " same", "-obsolete",
+    "--- old", "+++ new", "\\ No newline at end of file",
+    "--- a/second", "+++ b/second", "@@ -0,0 +1 @@", "+only",
+  ].join("\r\n"));
+  assert.deepEqual(result.stats, { added: 2, removed: 2 });
+  assert.deepEqual(result.hunks.map((hunk) => hunk.lines.map((line) => line.type)), [
+    ["context", "remove", "remove", "add", "meta"],
+    ["add"],
+  ]);
+  assert.equal(result.hunks[0].lines[2].oldLine, 9);
+  assert.equal(result.hunks[0].lines[3].newLine, 10);
+});
+
 test("Diff：没有 diff --git 的多文件头也能识别", () => {
   const result = parseDiff(
     ["@@ -1 +1 @@", "-a", "+b", "--- a/c.txt", "+++ b/c.txt", "@@ -1 +1 @@", "-c", "+d"].join(
