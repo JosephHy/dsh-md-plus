@@ -1110,15 +1110,20 @@ window.__ModuleLoader__.load({
       decorate(block);
     }
 
-    function closeDiagram(block) {
-      var content = block.querySelector(CONTENT);
-      if (content === null) return;
+    function clearDiagram(block, content) {
       content.querySelector("." + MMD_CLASS)?.remove();
       content.querySelector("." + MMD_CLASS + "-error")?.remove();
       cacheKeys.delete(block);
-      block.setAttribute(MMD_ATTR, "code");
+      block.removeAttribute(MMD_ATTR);
       block.removeAttribute(ZOOM_ATTR);
       zooms.delete(block);
+    }
+
+    function closeDiagram(block) {
+      var content = block.querySelector(CONTENT);
+      if (content === null) return;
+      clearDiagram(block, content);
+      block.setAttribute(MMD_ATTR, "code");
       decorate(block);
       resetFold(content);
       scheduleFold(content, foldLimit("code"));
@@ -1270,45 +1275,35 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /**
-     * DSH 自己接管了这块就撤回我们的副本。
-     *
-     * 它的语法是懒加载的：语法没到位时先渲染 <pre class="plain">，到位后 React 把那个 pre
-     * 换成自己的高亮节点——我们插在旁边的那份副本 React 不认识，不会被一起收走，
-     * 于是同一份代码会留下两遍（而且此后每轮扫描都因为「第一个 pre 是 DSH 的 shiki」
-     * 而不再回头看它）。DSH_LANGS 漏掉的语言由这里兜底。
-     *
-     * @returns 是否撤掉了副本。
-     */
-    function releaseTakenOver(block, content) {
-      var host = content.querySelector("." + HOST_CLASS);
-      if (host === null) return false;
-      // md-plus-pre 是我们插的，没有它才是 DSH 自己渲出来的
-      if (content.querySelector("pre.shiki:not(.md-plus-pre)") === null) return false;
-      host.remove();
-      cacheKeys.delete(block);
-      block.removeAttribute(DONE_ATTR);
-      return true;
-    }
-
     async function enhance(block) {
       if (!block.isConnected) return;
       // 流式输出期间源码每帧都在变，等它定稿再处理（data-streaming 消失时会重新扫描）
       if (closestStreaming(block) !== null) return;
       var content = block.querySelector(CONTENT);
       if (content === null) return;
-      if (releaseTakenOver(block, content)) return;
-
-      var pre = content.querySelector("pre");
-      // pre.shiki = DSH 自己已经上过色了
-      if (pre === null || pre.classList.contains("shiki")) return;
-
+      var pre = content.querySelector("pre:not(.md-plus-pre)");
       var lang = readLang(block);
+      if (block.hasAttribute(DONE_ATTR)) {
+        var host = content.querySelector("." + HOST_CLASS);
+        if (host?.querySelector(".md-plus-pre") && pre && !pre.classList.contains("shiki") &&
+          cacheKeys.get(block) === lang + "\u0000" + pre.textContent) return;
+        host?.remove();
+        cacheKeys.delete(block);
+        block.removeAttribute(DONE_ATTR);
+      }
+      var diagram = diagramKind(block) !== null;
+      if ((!diagram || !pre) && (block.hasAttribute(MMD_ATTR) || cacheKeys.get(block)?.key)) {
+        clearDiagram(block, content);
+        decorate(block);
+      }
+      if (pre === null || pre.classList.contains("shiki")) return;
       if (lang !== "" && isPlaceholderLabel(readBannerLabel(block))) paintLanguageLabel(block, lang);
-      if (diagramKind(block) !== null) {
+      if (diagram) {
         var view = block.getAttribute(MMD_ATTR);
-        if (!isDiagramRendered(block) && (view === "code" || readSettings().diagramRenderMode === "manual")) {
-          if (view === null) block.setAttribute(MMD_ATTR, "code");
+        var manual = view !== "diagram" && readSettings().diagramRenderMode === "manual";
+        if (!isDiagramRendered(block) && (view === "code" || manual)) {
+          if (view === "failed" && !pre.textContent.trim()) closeDiagram(block);
+          else if (view === null) block.setAttribute(MMD_ATTR, "code");
           return;
         }
         await renderDiagram(block, content, pre);
@@ -1323,9 +1318,7 @@ window.__ModuleLoader__.load({
       if (!pre.isConnected) return;
       var code = pre.textContent ?? "";
       if (code.trim() === "") return;
-      // 已经处理过同一份内容就不再动它
       var key = lang + "\u0000" + code;
-      if (cacheKeys.get(block) === key) return;
 
       var html;
       try {
@@ -1336,7 +1329,7 @@ window.__ModuleLoader__.load({
       if (disposed) return;
       if (typeof html !== "string" || html === "") return;
       // 异步期间源码可能被流式改写，那就等下一次
-      if (!pre.isConnected || (pre.textContent ?? "") !== code) {
+      if (!pre.isConnected || pre.classList.contains("shiki") || readLang(block) !== lang || (pre.textContent ?? "") !== code) {
         schedule(block);
         return;
       }
@@ -1351,7 +1344,7 @@ window.__ModuleLoader__.load({
       if (shikiPre === null) return;
       shikiPre.classList.add("md-plus-pre");
       content.querySelector("." + HOST_CLASS)?.remove();
-      resetFold(content);
+      if (block.classList.contains(SIZED_CLASS)) clearBlockSize(block);
       pre.after(host);
       cacheKeys.set(block, key);
       block.setAttribute(DONE_ATTR, "done");
@@ -1409,10 +1402,14 @@ window.__ModuleLoader__.load({
 
     async function renderDiagram(block, content, pre, show = false) {
       var code = (pre.textContent ?? "").trim();
-      if (code === "") return;
+      if (code === "") {
+        clearDiagram(block, content);
+        decorate(block);
+        return;
+      }
       var key = "mmd\u0000" + code;
       var cached = cacheKeys.get(block);
-      if (cached === key && !show) return;
+      if (cached === key && !show && (isDiagramRendered(block) || content.querySelector("." + MMD_CLASS + "-error"))) return;
       if (cached?.key === key) {
         if (show) cached.show = true;
         return;
@@ -1435,8 +1432,13 @@ window.__ModuleLoader__.load({
         if (!current()) return;
         if (api === null) throw new Error(t("renderUnavailable"));
         var dark = document.body.hasAttribute("data-ds-dark-theme");
-        svg = await api.render("dsh-md-plus-mmd-" + ++diagramSeq, code, dark, getMermaidTheme());
+        var theme = getMermaidTheme();
+        svg = await api.render("dsh-md-plus-mmd-" + ++diagramSeq, code, dark, theme);
         if (!current()) return;
+        if (dark !== document.body.hasAttribute("data-ds-dark-theme") || theme !== getMermaidTheme()) {
+          cacheKeys.delete(block);
+          return renderDiagram(block, content, pre, request.show);
+        }
         if (typeof svg !== "string" || svg === "" || svg.includes('aria-roledescription="error"')) {
           throw new Error(t("renderUnavailable"));
         }
@@ -1646,7 +1648,10 @@ window.__ModuleLoader__.load({
             for (const target of resized) {
               if (!blockWidths.has(target)) continue;
               clearBlockSize(target);
-              if (target.isConnected) watchBlockSize(target);
+              if (target.isConnected) {
+                watchBlockSize(target);
+                scheduleFold(target.querySelector(CONTENT), foldLimit("code"));
+              }
             }
           });
         });
@@ -1722,7 +1727,7 @@ window.__ModuleLoader__.load({
         return;
       }
       var state = target.getAttribute(FOLD_ATTR);
-      if (state === "on" || state === "off") return;
+      if (state === "off" || (state === "on" && !target.matches(CONTENT))) return;
       if (pendingFolds.size === 0) {
         var schedule = window.requestAnimationFrame ?? ((cb) => window.setTimeout(cb, 0));
         schedule(flushFolds);
@@ -1749,6 +1754,7 @@ window.__ModuleLoader__.load({
       var batch = [];
       for (const [target, limit] of targets) {
         if (!target.isConnected) continue;
+        if (target.getAttribute(FOLD_ATTR) === "off") continue;
         if (target.matches(CONTENT) && target.parentElement?.getAttribute(MMD_ATTR) === "diagram") continue;
         var folded = target.scrollHeight > limit;
         var table = folded && target.hasAttribute(TABLE_DONE_ATTR);
@@ -1757,11 +1763,14 @@ window.__ModuleLoader__.load({
         batch.push({ target, limit, folded, center });
       }
       for (const { target, limit, folded, center } of batch) {
+        var wasFolded = target.getAttribute(FOLD_ATTR) === "on";
+        if (wasFolded && !folded) resetFold(target);
         if (target.matches(CONTENT)) watchBlockSize(target.parentElement);
         if (!folded) {
           target.setAttribute(FOLD_ATTR, "none");
           continue;
         }
+        if (wasFolded && target.querySelector(":scope > ." + FOLD_BTN_CLASS)) continue;
         target.setAttribute(FOLD_ATTR, "on");
         target.classList.add(FOLD_CLASS);
         target.style.setProperty("--md-plus-fold-max-height", limit + "px");
@@ -1790,8 +1799,7 @@ window.__ModuleLoader__.load({
         var view = block.getAttribute(MMD_ATTR);
         if (diagramKind(block) !== null && view !== "code" && view !== "failed") continue;
         var content = block.querySelector(CONTENT);
-        if (content?.getAttribute(FOLD_ATTR) === "on") watchBlockSize(block);
-        else scheduleFold(content, codeLimit);
+        scheduleFold(content, codeLimit);
       }
       var ready = [];
       for (const table of tables) {
@@ -2041,7 +2049,15 @@ window.__ModuleLoader__.load({
     /** 默认语义模式下自动构建；手动切回源码的块不再被默认值拉回去。 */
     function enhanceSemantic(block) {
       if (!block.isConnected || closestStreaming(block) !== null) return;
-      if (semanticKindOf(block) === null) return;
+      if (semanticKindOf(block) === null) {
+        if (block.hasAttribute(SEMANTIC_ATTR)) {
+          semanticStates.get(block)?.root.remove();
+          semanticStates.delete(block);
+          block.removeAttribute(SEMANTIC_ATTR);
+          block.removeAttribute(SEMANTIC_MANUAL_ATTR);
+        }
+        return;
+      }
       var mode = block.getAttribute(SEMANTIC_ATTR);
       if (mode === null) {
         if (block.getAttribute(SEMANTIC_MANUAL_ATTR) === "1") return;

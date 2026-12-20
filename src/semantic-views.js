@@ -4,7 +4,9 @@ import { parseDelimited, parseDiff, parseJson, parseLog } from "./semantic-parse
 
 const JSON_PAGE_SIZE = 100;
 const TABLE_PAGE_SIZE = 200;
+const TABLE_CELL_PAGE_SIZE = 5000;
 const LOG_PAGE_SIZE = 1000;
+const DIFF_PAGE_SIZE = 1000;
 
 function element(doc, tag, className, text) {
   const node = doc.createElement(tag);
@@ -47,14 +49,8 @@ function isJsonContainer(value) {
   return value !== null && typeof value === "object";
 }
 
-function jsonSize(value) {
-  if (Array.isArray(value)) return value.length;
-  if (value !== null && typeof value === "object") return Object.keys(value).length;
-  return 0;
-}
-
-function jsonSummaryText(value) {
-  return Array.isArray(value) ? `[${value.length}]` : `{${Object.keys(value).length}}`;
+function jsonSummaryText(value, size) {
+  return Array.isArray(value) ? `[${size}]` : `{${size}}`;
 }
 
 function jsonPrimitive(doc, value) {
@@ -70,13 +66,15 @@ function jsonPrimitive(doc, value) {
   return element(doc, "span", "md-plus-json-string", String(value));
 }
 
-function jsonNode(doc, key, value, depth, t) {
+function jsonNode(doc, key, value, depth, t, parentSize = 1) {
   const wrapper = element(doc, "div", "md-plus-json-node");
   const row = element(doc, "div", "md-plus-json-row");
   wrapper.appendChild(row);
 
   const container = isJsonContainer(value);
-  const hasChildren = container && jsonSize(value) > 0;
+  const keys = container && !Array.isArray(value) ? Object.keys(value) : null;
+  const size = container ? (keys ?? value).length : 0;
+  const hasChildren = size > 0;
   let toggle = null;
   if (hasChildren) {
     toggle = button(doc, "md-plus-json-toggle", "▸");
@@ -91,38 +89,33 @@ function jsonNode(doc, key, value, depth, t) {
   }
 
   if (!hasChildren) {
-    if (container) row.appendChild(element(doc, "span", "md-plus-json-summary", jsonSummaryText(value)));
+    if (container) row.appendChild(element(doc, "span", "md-plus-json-summary", jsonSummaryText(value, size)));
     else row.appendChild(jsonPrimitive(doc, value));
     return wrapper;
   }
 
-  row.appendChild(element(doc, "span", "md-plus-json-summary", jsonSummaryText(value)));
+  row.appendChild(element(doc, "span", "md-plus-json-summary", jsonSummaryText(value, size)));
   const children = element(doc, "div", "md-plus-json-children");
   wrapper.appendChild(children);
 
   let expanded = false;
   let renderedCount = 0;
   let moreButton = null;
-  const entries = () =>
-    Array.isArray(value)
-      ? value.map((item, index) => [index, item])
-      : Object.entries(value);
-
   const renderNextPage = () => {
-    const list = entries();
-    const end = Math.min(renderedCount + JSON_PAGE_SIZE, list.length);
+    const end = Math.min(renderedCount + JSON_PAGE_SIZE, size);
     for (let index = renderedCount; index < end; index += 1) {
-      const child = jsonNode(doc, list[index][0], list[index][1], depth + 1, t);
+      const childKey = keys === null ? index : keys[index];
+      const child = jsonNode(doc, childKey, value[childKey], depth + 1, t, size);
       if (moreButton === null) children.appendChild(child);
       else children.insertBefore(child, moreButton);
     }
     renderedCount = end;
-    if (renderedCount >= list.length) {
+    if (renderedCount >= size) {
       moreButton?.remove();
       moreButton = null;
       return;
     }
-    const remaining = list.length - renderedCount;
+    const remaining = size - renderedCount;
     if (moreButton === null) {
       moreButton = loadMoreButton(doc, t("semanticLoadMore") + " (" + remaining + ")", () => renderNextPage());
       children.appendChild(moreButton);
@@ -141,8 +134,7 @@ function jsonNode(doc, key, value, depth, t) {
   };
 
   toggle.addEventListener("click", () => setExpanded(!expanded));
-  if (depth < 2) setExpanded(true);
-  else setExpanded(false);
+  setExpanded(depth === 0 || (depth === 1 && size * parentSize <= JSON_PAGE_SIZE));
   return wrapper;
 }
 
@@ -156,7 +148,7 @@ function buildJsonView(doc, text, t) {
   if (isJsonContainer(value)) {
     const array = Array.isArray(value);
     label += " · " + (array ? t("semanticJsonArray") : t("semanticJsonObject"));
-    label += " · " + format(t(array ? "semanticJsonItems" : "semanticJsonKeys"), { count: jsonSize(value) });
+    label += " · " + format(t(array ? "semanticJsonItems" : "semanticJsonKeys"), { count: array ? value.length : Object.keys(value).length });
   }
   head.appendChild(summary(doc, label));
   root.appendChild(head);
@@ -174,21 +166,14 @@ function isNumericText(value) {
   return value !== "" && /^-?(?:\d+|\d*\.\d+)$/.test(value.trim());
 }
 
-function numericColumns(rows, width) {
+function numericColumns(rows) {
   const result = [];
-  for (let column = 0; column < width; column += 1) {
-    let seen = 0;
-    let numeric = true;
-    for (let row = 1; row < rows.length; row += 1) {
-      const value = (rows[row][column] ?? "").trim();
-      if (value === "") continue;
-      seen += 1;
-      if (!isNumericText(value)) {
-        numeric = false;
-        break;
-      }
+  for (let row = 1; row < rows.length; row += 1) {
+    for (let column = 0; column < rows[row].length; column += 1) {
+      if (result[column] === false) continue;
+      const value = rows[row][column].trim();
+      if (value !== "") result[column] = isNumericText(value);
     }
-    result.push(seen > 0 && numeric);
   }
   return result;
 }
@@ -213,51 +198,41 @@ function buildTableView(doc, kind, text, t) {
   const wrap = element(doc, "figure", "md-plus-semantic-table-wrap");
   const table = doc.createElement("table");
   const thead = doc.createElement("thead");
-  const headerRow = doc.createElement("tr");
-  for (let column = 0; column < width; column += 1) {
-    const cell = doc.createElement("th");
-    cell.textContent = rows[0][column] ?? "";
-    headerRow.appendChild(cell);
-  }
-  thead.appendChild(headerRow);
   table.appendChild(thead);
   const tbody = doc.createElement("tbody");
   table.appendChild(tbody);
   wrap.appendChild(table);
   body.appendChild(wrap);
 
-  const numeric = numericColumns(rows, width);
-  let rendered = 1;
-  let moreButton = null;
-
+  const numeric = numericColumns(rows);
+  let index = 0;
+  let column = 0;
+  const more = loadMoreButton(doc, t("semanticLoadMore"), () => renderNextPage());
   const renderNextPage = () => {
-    const end = Math.min(rendered + TABLE_PAGE_SIZE, rows.length);
-    for (let index = rendered; index < end; index += 1) {
-      const row = doc.createElement("tr");
-      for (let column = 0; column < width; column += 1) {
-        const cell = doc.createElement("td");
-        cell.textContent = rows[index][column] ?? "";
-        if (numeric[column]) cell.className = "md-plus-semantic-number";
+    const end = Math.min(Math.max(1, index) + TABLE_PAGE_SIZE, rows.length);
+    let cells = 0;
+    while (index < end && cells < TABLE_CELL_PAGE_SIZE) {
+      const section = index === 0 ? thead : tbody;
+      if (column === 0) section.appendChild(doc.createElement("tr"));
+      const row = section.lastElementChild;
+      while (column < rows[index].length && cells < TABLE_CELL_PAGE_SIZE) {
+        const cell = doc.createElement(index === 0 ? "th" : "td");
+        cell.textContent = rows[index][column];
+        if (index > 0 && numeric[column]) cell.className = "md-plus-semantic-number";
         row.appendChild(cell);
+        column += 1;
+        cells += 1;
       }
-      tbody.appendChild(row);
+      if (column === rows[index].length) {
+        column = 0;
+        index += 1;
+      }
     }
-    rendered = end;
-    if (rendered >= rows.length) {
-      moreButton?.remove();
-      moreButton = null;
-      return;
-    }
-    if (moreButton === null) {
-      moreButton = loadMoreButton(doc, t("semanticLoadMore") + " (" + (rows.length - rendered) + ")", () =>
-        renderNextPage(),
-      );
-      body.appendChild(moreButton);
-    } else {
-      moreButton.textContent = t("semanticLoadMore") + " (" + (rows.length - rendered) + ")";
-    }
+    if (index >= rows.length) more.remove();
+    else more.textContent = t("semanticLoadMore") + (column === 0 ? " (" + (rows.length - index) + ")" : "");
   };
 
+  body.appendChild(more);
   renderNextPage();
   return root;
 }
@@ -298,10 +273,8 @@ function buildLogView(doc, text, t) {
   let rendered = 0;
   let moreButton = null;
 
-  const visibleLines = () => (active === "all" ? lines : lines.filter((line) => line.level === active));
-
+  let list = lines;
   const appendLines = () => {
-    const list = visibleLines();
     const end = Math.min(rendered + LOG_PAGE_SIZE, list.length);
     for (let index = rendered; index < end; index += 1) {
       const line = list[index];
@@ -313,7 +286,7 @@ function buildLogView(doc, text, t) {
       row.appendChild(number);
       row.appendChild(badge);
       row.appendChild(message);
-      body.appendChild(row);
+      body.insertBefore(row, moreButton);
     }
     rendered = end;
     if (rendered >= list.length) {
@@ -337,7 +310,8 @@ function buildLogView(doc, text, t) {
     body.textContent = "";
     rendered = 0;
     moreButton = null;
-    if (visibleLines().length === 0) {
+    list = active === "all" ? lines : lines.filter((line) => line.level === active);
+    if (list.length === 0) {
       body.appendChild(emptyState(doc, t("semanticEmpty")));
       return;
     }
@@ -352,6 +326,7 @@ function buildLogView(doc, text, t) {
       logFilterLabel(t, filter) + " " + count,
     );
     filterButton.addEventListener("click", () => {
+      if (filter === active) return;
       active = filter;
       refresh();
     });
@@ -381,18 +356,15 @@ function diffText(doc, line) {
   return element(doc, "span", "md-plus-diff-text", line.text === "" ? " " : line.text);
 }
 
-function appendUnifiedHunk(doc, body, hunk) {
-  const block = element(doc, "div", "md-plus-diff-hunk");
-  if (hunk.header !== "") block.appendChild(element(doc, "div", "md-plus-diff-hunk-header", hunk.header));
+function* unifiedRows(doc, hunk) {
   for (const line of hunk.lines) {
     const row = element(doc, "div", "md-plus-diff-line md-plus-diff-line-" + line.type);
     row.appendChild(diffNumber(doc, line.oldLine));
     row.appendChild(diffNumber(doc, line.newLine));
     row.appendChild(diffSign(doc, line));
     row.appendChild(diffText(doc, line));
-    block.appendChild(row);
+    yield row;
   }
-  body.appendChild(block);
 }
 
 function splitCell(doc, line, side) {
@@ -408,9 +380,7 @@ function splitCell(doc, line, side) {
   return cell;
 }
 
-function appendSplitHunk(doc, body, hunk) {
-  const block = element(doc, "div", "md-plus-diff-hunk md-plus-diff-hunk-split");
-  if (hunk.header !== "") block.appendChild(element(doc, "div", "md-plus-diff-hunk-header", hunk.header));
+function* splitRows(doc, hunk) {
   let index = 0;
   while (index < hunk.lines.length) {
     const line = hunk.lines[index];
@@ -424,7 +394,7 @@ function appendSplitHunk(doc, body, hunk) {
         row.appendChild(splitCell(doc, line, "left"));
         row.appendChild(splitCell(doc, line, "right"));
       }
-      block.appendChild(row);
+      yield row;
       index += 1;
       continue;
     }
@@ -449,10 +419,20 @@ function appendSplitHunk(doc, body, hunk) {
       const row = element(doc, "div", "md-plus-diff-split-row");
       row.appendChild(splitCell(doc, removes[offset] ?? null, "left"));
       row.appendChild(splitCell(doc, adds[offset] ?? null, "right"));
-      block.appendChild(row);
+      yield row;
     }
   }
-  body.appendChild(block);
+}
+
+function* diffItems(doc, body, hunks, split) {
+  for (const hunk of hunks) {
+    const block = element(doc, "div", "md-plus-diff-hunk");
+    if (split) block.classList.add("md-plus-diff-hunk-split");
+    if (hunk.header !== "") block.appendChild(element(doc, "div", "md-plus-diff-hunk-header", hunk.header));
+    yield [body, block];
+    const rows = split ? splitRows(doc, hunk) : unifiedRows(doc, hunk);
+    for (const row of rows) yield [block, row];
+  }
 }
 
 function buildDiffView(doc, text, t) {
@@ -487,17 +467,28 @@ function buildDiffView(doc, text, t) {
       body.appendChild(emptyState(doc, t("semanticDiffEmpty")));
       return;
     }
-    for (const hunk of hunks) {
-      if (mode === "unified") appendUnifiedHunk(doc, body, hunk);
-      else appendSplitHunk(doc, body, hunk);
-    }
+    const items = diffItems(doc, body, hunks, mode === "split");
+    let next = items.next();
+    const more = loadMoreButton(doc, t("semanticLoadMore"), () => renderNextPage());
+    const renderNextPage = () => {
+      more.remove();
+      for (let i = 0; i < DIFF_PAGE_SIZE && !next.done; i += 1) {
+        const [parent, node] = next.value;
+        parent.appendChild(node);
+        next = items.next();
+      }
+      if (!next.done) body.appendChild(more);
+    };
+    renderNextPage();
   };
 
   unifiedButton.addEventListener("click", () => {
+    if (mode === "unified") return;
     mode = "unified";
     refresh();
   });
   splitButton.addEventListener("click", () => {
+    if (mode === "split") return;
     mode = "split";
     refresh();
   });

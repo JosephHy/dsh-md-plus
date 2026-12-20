@@ -1259,10 +1259,21 @@ test("会话代码块按实测高度占位，内容或宽度改变后重新测�
   await settle();
   resize(stream, 600, 84);
   assert.equal(height(stream), "84px");
+  const content = first.querySelector("[data-code-block-content]");
+  let codeHeight = 650;
+  Object.defineProperty(content, "scrollHeight", { get: () => codeHeight });
   resize(first, 320, 76);
   await new Promise((resolve) => window.requestAnimationFrame(resolve));
   assert.equal(height(first), "");
-  resize(first, 320, 95);
+  await new Promise((resolve) => window.requestAnimationFrame(resolve));
+  assert.equal(content.getAttribute("data-md-plus-fold"), "on");
+  resize(first, 320, 514);
+  assert.equal(height(first), "514px");
+  codeHeight = 60;
+  resize(first, 600, 514);
+  await settle();
+  assert.equal(content.getAttribute("data-md-plus-fold"), "none");
+  resize(first, 600, 95);
   assert.equal(height(first), "95px");
 
   const toggle = second.querySelector(".md-plus-fold-toggle");
@@ -2059,3 +2070,128 @@ test("localStorage 读成功写失败时 Mermaid 配色仍在当前会话生效"
   }
 });
 
+test("已折叠代码变短时移除按钮，再次变长时只创建一个，手动展开保持不变", async () => {
+  mount();
+  document.body.innerHTML = '<section data-conversation-scroll>' + codeBlockHtml("js", "long") + "</section>";
+  const content = document.querySelector("[data-code-block-content]");
+  const code = content.querySelector("code");
+  Object.defineProperty(content, "scrollHeight", { get: () => code.textContent === "short" ? 41 : 668 });
+  await settle();
+  assert.equal(content.getAttribute("data-md-plus-fold"), "on");
+  code.textContent = "short";
+  await settle();
+  assert.equal(content.getAttribute("data-md-plus-fold"), "none");
+  assert.equal(content.querySelectorAll(".md-plus-fold-toggle").length, 0);
+  code.textContent = "long";
+  await settle();
+  assert.equal(content.querySelectorAll(".md-plus-fold-toggle").length, 1);
+  content.querySelector(".md-plus-fold-toggle").click();
+  code.textContent = "longer";
+  await settle();
+  assert.equal(content.getAttribute("data-md-plus-fold"), "off");
+});
+
+test("宿主替换内容容器后，相同源码仍有补色和图形", async () => {
+  mount();
+  const html = codeBlockHtml("gdscript", "func _ready() {}") + codeBlockHtml("mermaid", "flowchart LR\n A --> B");
+  document.body.innerHTML = html;
+  const fresh = document.createElement("div");
+  fresh.innerHTML = html;
+  await settle();
+  const outputs = () => [".md-plus-hl .md-plus-pre", ".md-plus-mmd svg"].map((s) => document.querySelectorAll(s).length);
+  assert.deepEqual(outputs(), [1, 1]);
+  const replacements = fresh.querySelectorAll("[data-code-block-content]");
+  document.querySelectorAll("[data-code-block-content]").forEach((node, i) => node.replaceWith(replacements[i]));
+  await settle();
+  assert.deepEqual(outputs(), [1, 1]);
+});
+
+test("正文不再是 Mermaid 时撤掉旧图并显示普通源码", async () => {
+  mount();
+  document.body.innerHTML = toolbarBlockHtml("代码块", "flowchart LR\n A --> B");
+  const block = document.querySelector(".md-code-block");
+  await settle();
+  assert.equal(block.getAttribute("data-md-plus-mmd"), "diagram");
+  block.querySelector("pre code").textContent = "const x = 1";
+  await settle();
+  assert.equal(block.hasAttribute("data-md-plus-mmd"), false);
+  assert.equal(block.querySelectorAll(".md-plus-mmd, .md-plus-toggle").length, 0);
+  assert.equal(block.querySelector("pre").textContent, "const x = 1");
+});
+
+test("首次出图等待期间切换深色，完成时使用当前配色", async () => {
+  mount();
+  const original = mermaidStub.render;
+  const pending = Promise.withResolvers();
+  const calls = [];
+  document.body.removeAttribute("data-ds-dark-theme");
+  mermaidStub.render = async (id, code, dark) => {
+    calls.push(dark);
+    if (!dark) await pending.promise;
+    return '<svg data-dark="' + dark + '"></svg>';
+  };
+  try {
+    document.body.innerHTML = codeBlockHtml("mermaid", "flowchart LR\n A --> B");
+    await settle();
+    assert.deepEqual(calls, [false]);
+    document.body.setAttribute("data-ds-dark-theme", "");
+    await settle();
+    pending.resolve();
+    await settle();
+    assert.equal(document.querySelector(".md-plus-mmd svg")?.getAttribute("data-dark"), "true");
+    assert.deepEqual(calls, [false, true]);
+  } finally {
+    pending.resolve();
+    mermaidStub.render = original;
+    document.body.removeAttribute("data-ds-dark-theme");
+  }
+});
+
+test("手动展开的长代码在插件重新补色后仍展开", async () => {
+  mount();
+  document.body.innerHTML = codeBlockHtml("gdscript", "var x = 1\n".repeat(60));
+  const content = document.querySelector("[data-code-block-content]");
+  Object.defineProperty(content, "scrollHeight", { value: 900 });
+  await settle();
+  content.querySelector(".md-plus-fold-toggle").click();
+  content.querySelector("pre code").textContent = "var y = 2\n".repeat(60);
+  await settle();
+  assert.match(content.querySelector(".md-plus-hl").textContent, /var y/);
+  assert.equal(content.getAttribute("data-md-plus-fold"), "off");
+  assert.equal(content.querySelector(".md-plus-fold-toggle").getAttribute("aria-expanded"), "true");
+});
+
+test("显式 Mermaid 正文清空后移除旧图，再写回相同内容能出图", async () => {
+  mount();
+  const source = "flowchart LR\n A --> B";
+  document.body.innerHTML = codeBlockHtml("mermaid", source);
+  const block = document.querySelector(".md-code-block");
+  const code = block.querySelector("pre code");
+  await settle();
+  assert.ok(block.querySelector(".md-plus-mmd svg"));
+  code.textContent = "  ";
+  await settle();
+  assert.equal(block.querySelectorAll(".md-plus-mmd").length, 0);
+  assert.equal(block.hasAttribute("data-md-plus-mmd"), false);
+  code.textContent = source;
+  await settle();
+  assert.ok(block.querySelector(".md-plus-mmd svg"));
+});
+
+test("手动渲染失败后清空图源，清除旧报错并保持手动模式", async () => {
+  mount({ diagramRenderMode: "manual" });
+  mermaidStub.calls.length = 0;
+  document.body.innerHTML = codeBlockHtml("mermaid", "flowchart LR\n BOOM");
+  const code = document.querySelector("pre code");
+  await settle();
+  document.querySelector(".md-plus-render").click();
+  await settle();
+  assert.ok(document.querySelector(".md-plus-mmd-error"));
+  code.textContent = "";
+  await settle();
+  assert.equal(document.querySelectorAll(".md-plus-mmd-error, .md-plus-retry").length, 0);
+  code.textContent = "flowchart LR\n A --> B";
+  await settle();
+  assert.ok(document.querySelector(".md-plus-render"));
+  assert.equal(mermaidStub.calls.length, 1);
+});

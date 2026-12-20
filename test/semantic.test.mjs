@@ -296,3 +296,110 @@ test("语义视图样式作用域和暗色变量都在", async () => {
   assert.match(css, /\.md-plus-semantic-table td\{[^}]*text-align:center/);
   assert.match(css, /\.md-plus-semantic-number\{text-align:center/);
 });
+
+async function openView(lang, code) {
+  mount();
+  const block = makeBlock(lang, code);
+  document.body.appendChild(block);
+  await settle();
+  click(block.querySelector(".md-plus-semantic-toggle"));
+  return block.querySelector(".md-plus-semantic");
+}
+
+test("JSON 大数组按需展开，追加页保留已展开的子树及末项", async () => {
+  const data = Array.from({ length: 201 }, (_, i) => [i, i + 1, i + 2]);
+  const view = await openView("json", JSON.stringify(data));
+  const list = view.querySelector(".md-plus-json-children");
+  assert.equal(list.querySelectorAll(".md-plus-json-node").length, 100);
+  click(list.querySelector(".md-plus-json-toggle"));
+  const first = list.querySelector(".md-plus-json-number");
+  assert.equal(first.textContent, "0");
+  click(list.querySelector(".md-plus-semantic-more"));
+  click(list.querySelector(".md-plus-semantic-more"));
+  assert.equal(list.children.length, 201);
+  assert.ok(first.isConnected);
+  click(list.lastElementChild.querySelector(".md-plus-json-toggle"));
+  assert.deepEqual([...list.lastElementChild.querySelectorAll(".md-plus-json-number")].map(n => n.textContent), ["200", "201", "202"]);
+});
+
+test("不规则 CSV 末行的宽度不放大首页，追加后保留空字段和数字列", async () => {
+  const view = await openView("csv", "value\n" + "1\n".repeat(200) + "2" + ",".repeat(20) + "end");
+  assert.equal(view.querySelectorAll("tbody td").length, 200);
+  click(view.querySelector(".md-plus-semantic-more"));
+  const row = view.querySelector("tbody").lastElementChild;
+  assert.equal(row.cells.length, 21);
+  assert.equal(row.cells[20].textContent, "end");
+  assert.ok(row.cells[0].classList.contains("md-plus-semantic-number"));
+  assert.equal(view.querySelectorAll(".md-plus-semantic-more").length, 0);
+});
+
+test("筛选日志追加后加载更多仍在最后，切换筛选重置页码", async () => {
+  const view = await openView("log", "INFO start\n" + "ERROR x\n".repeat(2001));
+  const body = view.querySelector(".md-plus-semantic-log-body");
+  const buttons = view.querySelectorAll(".md-plus-semantic-actions button");
+  click(buttons[1]);
+  const more = body.querySelector(".md-plus-semantic-more");
+  click(more);
+  assert.equal(body.querySelectorAll(".md-plus-log-line").length, 2000);
+  assert.ok(body.lastElementChild === more);
+  click(more);
+  assert.equal(body.lastElementChild.querySelector(".md-plus-log-number").textContent, "2002");
+  assert.equal(body.querySelectorAll(".md-plus-semantic-more").length, 0);
+  click(buttons[3]);
+  assert.equal(body.children.length, 1);
+  assert.equal(body.querySelector(".md-plus-log-number").textContent, "1");
+});
+
+test("长 diff 两种布局均分页，跨页配对、分段、行号和统计完整", async () => {
+  const changes = ["@@ -1,1100 +1,1100 @@", ...Array(1100).fill("-old"), ...Array(1100).fill("+new"),
+    "@@ -2000 +2000 @@", " tail"];
+  const view = await openView("diff", changes.join("\n"));
+  const body = view.querySelector(".md-plus-semantic-diff-body");
+  const [unified, split] = view.querySelectorAll(".md-plus-semantic-actions button");
+  const loadAll = () => {
+    for (let i = 0; i < 6 && body.querySelector(".md-plus-semantic-more"); i++) click(body.querySelector(".md-plus-semantic-more"));
+    assert.equal(body.querySelectorAll(".md-plus-semantic-more").length, 0);
+  };
+  assert.ok(body.querySelectorAll(".md-plus-diff-line").length <= 1000);
+  assert.match(view.querySelector(".md-plus-diff-stat").textContent, /\+1100 −1100/);
+  const first = body.querySelector(".md-plus-diff-line");
+  click(unified);
+  assert.ok(first.isConnected);
+  loadAll();
+  assert.equal(body.querySelectorAll(".md-plus-diff-line").length, 2201);
+  click(split);
+  assert.ok(body.querySelectorAll(".md-plus-semantic-more").length);
+  loadAll();
+  const rows = body.querySelectorAll(".md-plus-diff-split-row");
+  assert.equal(rows.length, 1101);
+  assert.equal(body.querySelectorAll(".md-plus-diff-hunk-header").length, 2);
+  assert.deepEqual([...rows[1099].querySelectorAll(".md-plus-diff-num")].map(n => n.textContent), ["1100", "1100"]);
+  assert.equal(rows[1100].querySelector(".md-plus-diff-text").textContent, "tail");
+});
+
+test("超宽 TSV 分页可续接表头和数据行，不丢字段也不留空页", async () => {
+  const wide = "x\t".repeat(5000);
+  const view = await openView("tsv", wide + "header\n" + wide + "last");
+  const more = view.querySelector(".md-plus-semantic-more");
+  const header = view.querySelector("thead tr");
+  assert.equal(header.cells.length, 5000);
+  click(more);
+  assert.equal(header.cells[5000].textContent, "header");
+  const row = view.querySelector("tbody tr");
+  assert.equal(row.cells.length, 4999);
+  click(more);
+  assert.equal(row.cells[5000].textContent, "last");
+  assert.equal(view.querySelectorAll("tr").length, 2);
+  assert.equal(view.querySelectorAll(".md-plus-semantic-more").length, 0);
+});
+
+test("语义视图的语言改为普通代码时撤掉旧内容", async () => {
+  const view = await openView("json", '{"before":42}');
+  const block = view.closest(".md-code-block");
+  block.querySelector("._infostring_x").textContent = "js";
+  block.querySelector("pre code").textContent = "const after = 42";
+  await settle();
+  assert.equal(view.isConnected, false);
+  assert.equal(block.hasAttribute("data-md-plus-semantic"), false);
+  assert.equal(block.hasAttribute("data-md-plus-semantic-manual"), false);
+});
