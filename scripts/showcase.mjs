@@ -2,75 +2,13 @@
 //
 // 页面由本地静态服务器托管，/lib/*.js 直接引用构建产物，所以看到的是插件真实行为，
 // 不是另写一套模拟样式。
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { CB, MD, TB, shellCss, themeCss } from "./dsh-styles.mjs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const PKG = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
-
-const APP = [
-  process.env.DSH_APP_DIR,
-  "D:/develops/DSH Desktop/resources/app",
-  "D:/develops/DSH Desktop Beta/resources/app",
-]
-  .filter((dir) => dir !== undefined)
-  .find((dir) => existsSync(join(dir, "node_modules/@deepseek-ai/dsh-client-ui-theme/lib/client.js")));
-if (APP === undefined) throw new Error("找不到 DSH 应用目录，请用 DSH_APP_DIR 指定");
-
-const APP_MODULES = join(APP, "node_modules/@deepseek-ai");
-
-function shellCssFile() {
-  const dir = join(APP_MODULES, "dsh-web-frontend/dist/assets");
-  const name = readdirSync(dir).find((file) => file.startsWith("index-") && file.endsWith(".css"));
-  if (name === undefined) throw new Error(`在 ${dir} 里找不到 index-*.css`);
-  return join(dir, name);
-}
-
-function inlineCss(source, marker) {
-  const out = [];
-  for (const match of source.matchAll(/"((?:[^"\\]|\\.)*)"/g)) {
-    if (!match[1].includes(marker)) continue;
-    try {
-      out.push(JSON.parse(`"${match[1]}"`));
-    } catch {
-      /* 不是合法 JSON 字符串就跳过 */
-    }
-  }
-  return out.join("\n");
-}
-
-function markdownRules(css) {
-  return (css.match(/[^{}]+\{[^{}]*\}/g) ?? []).filter((rule) =>
-    /md-code-block|md-table-wide|_(block|banner|bannerWrap|infostring|action|copyButton|content|plain|numbered|line|markdown|tableScroll|tableFill|linkIcon|image|imageAlt|fileMention)_[a-z0-9]+_\d+/.test(
-      rule,
-    ),
-  );
-}
-
-function classModules(css) {
-  const modules = new Map();
-  for (const match of css.matchAll(/\._([A-Za-z]+)_([a-z0-9]+)_(\d+)/g)) {
-    if (!modules.has(match[2])) modules.set(match[2], new Map());
-    modules.get(match[2]).set(match[1], `_${match[1]}_${match[2]}_${match[3]}`);
-  }
-  return [...modules.values()];
-}
-
-const themeCss = inlineCss(readFileSync(join(APP_MODULES, "dsh-client-ui-theme/lib/client.js"), "utf8"), "--dsw-alias-");
-const shellCssRaw = readFileSync(shellCssFile(), "utf8");
-const shellCss = markdownRules(shellCssRaw).join("\n");
-const MODULES = classModules(shellCssRaw);
-
-function classModule(required) {
-  const found = MODULES.find((mod) => required.every((name) => mod.has(name)));
-  if (found === undefined) throw new Error(`当前 DSH 样式表里找不到含 ${required.join(" / ")} 的模块`);
-  return found;
-}
-
-const CB = classModule(["block", "bannerWrap", "infostring", "copyButton", "content", "plain"]);
-const TB = classModule(["card", "header", "heading", "language", "actions"]);
-const MD = classModule(["markdown", "tableScroll"]);
 
 const { createHighlighterCore, createCssVariablesTheme } = await import("shiki/core");
 const { createJavaScriptRegexEngine } = await import("shiki/engine/javascript");

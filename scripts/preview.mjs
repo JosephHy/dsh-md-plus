@@ -10,7 +10,9 @@
 //
 //   npm run preview   →  preview.html
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { CHROME } from "./chrome.mjs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { CB, MD, TB, shellCss, themeCss } from "./dsh-styles.mjs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Window } from "happy-dom";
@@ -18,78 +20,6 @@ import { Window } from "happy-dom";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const PKG = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
 const DEBOUNCE_MS = 160;
-const CHROME = process.env.CHROME_PATH ?? "C:/Program Files/Google/Chrome/Application/chrome.exe";
-
-/** DSH 桌面端应用目录：环境变量优先，其次按常见安装名探测。 */
-const APP = [
-  process.env.DSH_APP_DIR,
-  "D:/develops/DSH Desktop/resources/app",
-  "D:/develops/DSH Desktop Beta/resources/app",
-]
-  .filter((dir) => dir !== undefined)
-  .find((dir) => existsSync(join(dir, "node_modules/@deepseek-ai/dsh-client-ui-theme/lib/client.js")));
-if (APP === undefined) throw new Error("找不到 DSH 应用目录，请用 DSH_APP_DIR 指定");
-
-const APP_MODULES = join(APP, "node_modules/@deepseek-ai");
-
-/** shell 样式表的文件名带构建哈希，每版都会变，所以按前缀找。 */
-function shellCssFile() {
-  const dir = join(APP_MODULES, "dsh-web-frontend/dist/assets");
-  const name = readdirSync(dir).find((file) => file.startsWith("index-") && file.endsWith(".css"));
-  if (name === undefined) throw new Error(`在 ${dir} 里找不到 index-*.css`);
-  return join(dir, name);
-}
-
-/** 从 JS bundle 里把内联的 CSS 字符串抠出来。 */
-function inlineCss(source, marker) {
-  const out = [];
-  for (const match of source.matchAll(/"((?:[^"\\]|\\.)*)"/g)) {
-    if (!match[1].includes(marker)) continue;
-    try {
-      out.push(JSON.parse(`"${match[1]}"`));
-    } catch {
-      /* 不是合法 JSON 字符串就跳过 */
-    }
-  }
-  return out.join("\n");
-}
-
-/** 从 shell 样式表里挑出 markdown 正文（代码块 + 表格）相关的规则。 */
-function markdownRules(css) {
-  return (css.match(/[^{}]+\{[^{}]*\}/g) ?? []).filter((rule) =>
-    /md-code-block|md-table-wide|_(block|banner|bannerWrap|infostring|action|copyButton|content|plain|numbered|line|markdown|tableScroll|tableFill|linkIcon|image|imageAlt|fileMention)_[a-z0-9]+_\d+/.test(
-      rule,
-    ),
-  );
-}
-
-/** DSH 的 CSS-in-JS 类名形如 _name_hash_N：名字和序号稳定，hash 每版都会变。 */
-function classModules(css) {
-  const modules = new Map();
-  for (const match of css.matchAll(/\._([A-Za-z]+)_([a-z0-9]+)_(\d+)/g)) {
-    if (!modules.has(match[2])) modules.set(match[2], new Map());
-    modules.get(match[2]).set(match[1], `_${match[1]}_${match[2]}_${match[3]}`);
-  }
-  return [...modules.values()];
-}
-
-/** 按「必须同时认得这些类名」挑出模块，从而拿到当前 hash 下的完整类名。 */
-function classModule(required) {
-  const found = MODULES.find((mod) => required.every((name) => mod.has(name)));
-  if (found === undefined) throw new Error(`当前 DSH 样式表里找不到含 ${required.join(" / ")} 的模块`);
-  return found;
-}
-
-const themeCss = inlineCss(readFileSync(join(APP_MODULES, "dsh-client-ui-theme/lib/client.js"), "utf8"), "--dsw-alias-");
-const shellCssRaw = readFileSync(shellCssFile(), "utf8");
-const shellCss = markdownRules(shellCssRaw).join("\n");
-const MODULES = classModules(shellCssRaw);
-
-// 代码块模块认 infostring（旧头部）/ language + actions + copyButton（CodeToolbar 头部），
-// markdown 正文模块认 tableScroll
-const CB = classModule(["block", "bannerWrap", "infostring", "copyButton", "content", "plain"]);
-const TB = classModule(["card", "header", "heading", "language", "actions"]);
-const MD = classModule(["markdown", "tableScroll"]);
 
 /** 预览页里的小标题。 */
 function caption(text) {
@@ -112,18 +42,12 @@ const plugin = registered.factory(() => {
   throw new Error("client bundle 不该 require 任何模块");
 });
 
-/**
- * DSH CodeBlock 在聊天区的真实形状：头部是 CodeToolbar（`toolbarLabels` 那支）。
- * 语言标签走 `supportsHighlighting(lang) ? lang : labels.codeLabel`，
- * 所以 DSH 不认识的语言（mermaid / dart）标签是占位文案「代码块」。
- */
 function block(label, code, bodyHtml) {
   return (
     `<div class="${CB.get("block")} md-code-block">` +
     `<div class="${CB.get("bannerWrap")}"><div class="${TB.get("header")}" data-code-block-banner>` +
     `<div class="${TB.get("heading")}"><span class="${TB.get("language")}">${label}</span></div>` +
     `<div class="${TB.get("actions")}">` +
-    `<button type="button">换行</button>` +
     `<button type="button" class="${CB.get("copyButton")}">复制</button>` +
     "</div></div></div>" +
     `<div class="${CB.get("content")}" data-code-block-content>` +
@@ -141,12 +65,11 @@ const JSON_CODE = [
   "}",
 ].join("\n");
 
-const DART_CODE = [
-  "class CodeCard extends StatelessWidget {",
-  "  const CodeCard({super.key, required this.language});",
+const GDSCRIPT_CODE = [
+  "extends Node",
   "",
-  "  final String language;",
-  "}",
+  "func _ready():",
+  '    print("Markdown")',
 ].join("\n");
 
 const TREE_CODE = [
@@ -228,7 +151,7 @@ const TABLE_ROWS = [
   ["头部右侧", "文字「复制」", "图标：不换行 + 复制"],
   ["顶栏背景", "纯白，与卡片拉开一条带", "与卡片同色，整块一张卡片"],
   ["间距", "卡顶 13px / 头部→代码 34px", "卡顶 15px / 头部→代码 17px"],
-  ["覆盖范围", "只有 DSH 内置的那 26 种", "所有语言统一外观"],
+  ["覆盖范围", "宿主内置语言", "所有语言统一外观"],
 ];
 
 const tableHtml =
@@ -245,8 +168,8 @@ document.body.innerHTML =
   `<div class="${MD.get("markdown")}">` +
   caption("JSON：DSH 自己高亮的语言，照样吃同一套卡片外观") +
   block("JSON", "", `<div>${jsonHtml}</div>`) +
-  caption("dart：DSH 不认的语言。本页的颜色是插件用 Shiki 直接上色的样子；0.2.0-rc.2 上头部语言名被占位「代码块」顶掉，这条补高亮暂时失效（见 README 已知边界）") +
-  block("代码块", DART_CODE) +
+  caption("GDScript：插件补充语法高亮") +
+  block("gdscript", GDSCRIPT_CODE) +
   caption("没有写语言：头部照样有图标和文字，不再是一整片空白") +
   block("代码块", TREE_CODE) +
   caption("表格：灰底表头、只有横线、外框收圆角，表头吸顶，表格上方可复制为 CSV / Markdown") +
@@ -351,7 +274,7 @@ const svgs = renderViaChrome(MMD_CARDS);
 function mermaidCard({ id }, svg) {
   return (
     `<div class="${CB.get("block")} md-code-block" data-md-plus-mmd="diagram" data-md-plus-zoom="min">` +
-    `<div class="${TB.get("bannerWrap")}"><div class="${TB.get("header")}" data-code-block-banner>` +
+    `<div class="${CB.get("bannerWrap")}"><div class="${TB.get("header")}" data-code-block-banner>` +
     `<div class="${TB.get("heading")}"><span class="${TB.get("language")}">代码块</span></div>` +
     `<div class="${TB.get("actions")}">` +
     '<button type="button" class="md-plus-btn md-plus-zoom-out" title="缩小"></button>' +
@@ -379,7 +302,7 @@ writeFileSync(
 <style>
 /* 主题 token（从 dsh-client-ui-theme 抠出来的真实值） */
 ${themeCss}
-/* DSH 自己的代码块样式（从 shell 样式表抠出来的真实规则） */
+/* DSH 代码块与 Markdown 样式 */
 ${shellCss}
 /* 页面外壳，模拟聊天区 */
 body{--ds-font-family-code:"SF Mono","JetBrains Mono","Fira Code",Consolas,Menlo,monospace;

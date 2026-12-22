@@ -36,6 +36,8 @@ export function apply(ctx) {
         ctx.webServer.register({
           kind: "exact",
           path,
+          // 静态运行时与宿主插件资源一样匿名可读
+          auth: "anonymous",
           async handler(req, res) {
             if (req.method !== "GET" && req.method !== "HEAD") {
               res.writeHead(405);

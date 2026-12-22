@@ -32,17 +32,17 @@ npm run build     # 产出 lib/ 下四个文件
 npm run check     # 构建、语法检查和自动化测试
 npm run release:dry # 维护者发版：先看 CHANGELOG 日期 + 提交 + tag + push 计划
 npm run release   # 维护者发版：改 CHANGELOG 日期 + 提交 + 打 tag + 推送（tag 会触发 GitHub Actions 自动发 npm）
-npm run preview   # 生成 preview.html（含真渲出来的 mermaid 图）
+npm run preview   # 生成 preview.html 和 docs/preview.png
 npm run shot      # 用 headless Chrome 把 preview.html 截成 docs/preview.png
 npm run smoke     # 用本机 Chrome 验证 Mermaid 渲染和 PNG 导出（Chrome 路径可用 CHROME_PATH 覆盖）
 ```
 
-`npm run preview` / `scripts/showcase.mjs` 需要读取 DSH 安装目录里的主题和前端资源；如果本机 DSH 是 `app.asar` 包，请先解包到目录，并把 `DSH_APP_DIR` 指向该目录。
+`npm run preview` 和 `node scripts/showcase.mjs` 从 DSH 安装目录读取主题与组件样式。如果安装包是 `app.asar`，请先解包，再把 `DSH_APP_DIR` 指向包含 `node_modules` 的解包目录。预览、截图和 smoke 脚本均支持用 `CHROME_PATH` 指定 Chrome。
 
 ## 已知限制
 
 - 语义视图只按围栏语言触发（`json` / `csv` / `tsv` / `log` / `diff` / `patch`），不自动猜测没写语言的代码块；单块源码超过 512K 字符时不生成语义视图、显示「内容过大」提示，点代码块头部的语义视图按钮可切回源码。
-- 当前按 DSH 0.2.2-rc.1 实测；头部语言名仍由宿主决定，不认识的围栏只显示占位文案「代码块」。插件会从宿主的 React fiber 里兜底读取真实语言，读不到时才退回正文嗅探；宿主改 React 结构后这条兜底可能失效。
+- 已在浏览器中用 DSH 0.3.0-rc.3 的代码块组件验证，保留 0.2.x 的样式适配。宿主用本地化的「代码块」代替未知语言时，插件会从 React fiber 读取围栏语言。若读不到，只尝试从正文识别 Mermaid，其他语言无法据此补高亮或开启语义视图。
 - `DSH_LANGS` 是 DSH 语言表的快照（108 条）。宿主加语言后这份快照会落后，落后只会多一次无效处理，不会出现双份高亮。
 - mermaid 12 的新图种（`usecase-beta`、`agentflow-beta`）标识符只认字母数字下划线，中文得写进标签：`actor Customer("用户")` 可以，`actor 用户` 会解析失败。
 - 高亮约 6.4 MB、mermaid 约 5.0 MB，按需下载，第一次用到时多花约 100ms 解析。

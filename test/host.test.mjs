@@ -2,6 +2,7 @@
 // 而且它和浏览器半里的 URL 必须是同一个。
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { copyFile, mkdtemp, readFile, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -45,10 +46,18 @@ test("插件身份与依赖声明", () => {
   assert.deepEqual(inject, ["webServer"]);
 });
 
+test("engines.dsh 覆盖 DSH 0.3", () => {
+  const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  assert.equal(manifest.engines.dsh, ">=0.2.1-rc.4 <0.4.0");
+});
+
 test("两个运行时各占一条精确路由", () => {
   const routes = registerRoutes();
   assert.equal(routes.length, 2);
-  for (const route of routes) assert.equal(route.kind, "exact");
+  for (const route of routes) {
+    assert.equal(route.kind, "exact");
+    assert.equal(route.auth, "anonymous", "静态运行时与宿主插件资源一样匿名可读");
+  }
   assert.deepEqual(Object.keys(RUNTIMES).sort(), [
     "/dsh-md-plus/highlight-runtime.js",
     "/dsh-md-plus/mermaid-runtime.js",

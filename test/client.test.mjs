@@ -146,6 +146,54 @@ test("占位标签下从 React fiber 取真实语言并补高亮", async () => {
   assert.equal(block.querySelector("._language_x").textContent, "gdscript", "头部要显示真实语言");
 });
 
+test("DSH 0.3.0 的 Wt4wBW_language 类名也能改写为真实语言", async () => {
+  mount();
+  document.body.innerHTML = toolbarBlockHtml("代码块", "func _ready() {}").replace("_language_x", "Wt4wBW_language");
+  const block = document.querySelector(".md-code-block");
+  Object.defineProperty(block, "__reactFiber$test", {
+    value: { return: { memoizedProps: { lang: "gdscript" } } },
+    configurable: true,
+  });
+  await settle();
+
+  assert.ok(block.querySelector(".md-plus-hl"), "应按 fiber 里的 gdscript 补上高亮");
+  assert.equal(block.querySelector(".Wt4wBW_language").textContent, "gdscript", "头部要显示真实语言");
+});
+
+for (const label of ["代码块", "Code block", "コードブロック", "Bloque de código", "Bloc de code", "Codeblock", "Блок кода", "Bloco de código"]) {
+  test(`DSH 本地化占位「${label}」按围栏语言分流，无 fiber 时只嗅探图表`, async () => {
+    mount();
+    const diagram = "flowchart LR\nA --> B";
+    const cases = [
+      ["mermaid", diagram],
+      ["gdscript", "func _ready():\n    pass"],
+      ["tsv", "name\tcount\napple\t2"],
+      ["custom", diagram],
+      [null, diagram],
+      [null, "graph = nx.Graph()"],
+    ];
+    document.body.innerHTML = toolbarBlockHtml(label, "").replace("_language_x", "Wt4wBW_language").repeat(cases.length);
+    const blocks = [...document.querySelectorAll(".md-code-block")];
+    cases.forEach(([lang, code], i) => {
+      blocks[i].querySelector("code").textContent = code;
+      if (lang !== null) blocks[i].__reactFiber$test = { return: { memoizedProps: { lang } } };
+    });
+    await settle();
+
+    const [mermaid, gdscript, tsv, custom, inferred, plain] = blocks;
+    assert.ok(mermaid.querySelector(".md-plus-mmd svg"));
+    assert.ok(gdscript.querySelector(".md-plus-hl .md-plus-pre"));
+    assert.ok(tsv.querySelector(".md-plus-semantic-toggle"));
+    assert.ok(inferred.querySelector(".md-plus-mmd svg"));
+    assert.equal(custom.hasAttribute("data-md-plus-mmd"), false);
+    assert.equal(plain.hasAttribute("data-md-plus-mmd"), false);
+    blocks.forEach((block, i) => {
+      assert.equal(block.querySelector(".Wt4wBW_language").textContent, cases[i][0] ?? label);
+      assert.equal(block.querySelector("pre").textContent, cases[i][1]);
+    });
+  });
+}
+
 test("原 <pre> 留在原位，DSH 的复制按钮仍读到纯文本", async () => {
   mount();
   document.body.innerHTML = codeBlockHtml("gdscript", "func _ready() {}");
@@ -506,6 +554,7 @@ test("长表格超过阈值时出现展开按钮", async () => {
   const table = document.querySelector("#long-table");
   Object.defineProperty(table, "scrollHeight", { value: 900, configurable: true });
   Object.defineProperty(table, "clientWidth", { value: 600, configurable: true });
+  Object.defineProperty(table, "clientHeight", { value: 505, configurable: true });
   Object.defineProperty(table, "scrollLeft", { value: 0, writable: true, configurable: true });
   Object.defineProperty(table, "scrollTop", { value: 0, writable: true, configurable: true });
   await settle();
@@ -514,13 +563,15 @@ test("长表格超过阈值时出现展开按钮", async () => {
   const toggle = table.querySelector(".md-plus-fold-toggle");
   assert.ok(toggle, "折叠后要有展开按钮");
   assert.equal(toggle.style.left, "300px", "折叠按钮初始应位于可视区域中间");
+  assert.equal(toggle.style.marginTop, "493px", "折叠态要靠 margin-top 从 sticky 的顶部约束顶回表尾");
   table.scrollLeft = 200;
   table.dispatchEvent(new window.Event("scroll"));
-  assert.equal(toggle.style.left, "500px", "横向滚动后按钮仍应跟随可视区域中心");
+  assert.equal(toggle.style.left, "300px", "横向滚动后 left 不随 scrollLeft 变，按钮钉在可视区中心");
 
   table.scrollTop = 180;
   toggle.dispatchEvent(new window.Event("click"));
   assert.equal(table.scrollTop, 0, "展开 / 收起切换后应回到表格顶部，按钮不会离开可视区域");
+  assert.equal(toggle.style.marginTop, "", "展开后要清掉折叠态的 margin-top");
 });
 
 test("表格展开后的收起按钮横向钉在可视区中间", async () => {
@@ -543,7 +594,7 @@ test("表格展开后的收起按钮横向钉在可视区中间", async () => {
   assert.match(
     css,
     /div:has\(> table\) \.md-plus-fold-toggle\{position:sticky;left:50%;transform:translateX\(-50%\)\}/,
-    "收起按钮横向要用 sticky 钉在可视区中间，纵向仍留在表尾文档流",
+    "折叠态和展开态的折叠按钮都用 sticky 钉在可视区中间",
   );
 });
 
@@ -643,8 +694,12 @@ test("表格样式：灰底表头、整张外框、只有横线", async () => {
   await settle();
   const css = stylesheet();
 
-  // 抓手是结构选择器，不依赖 DSH 的哈希类名
-  assert.match(css, /\[class\*="_markdown_"\] div:has\(> table\)/, "要用结构选择器定位表格");
+  // 抓手是结构选择器，同时覆盖 DSH 0.2 的 _markdown_<hash> 与 0.3 的 <hash>_markdown 类名
+  assert.match(
+    css,
+    /:is\(\[class\*="_markdown_"\], \[class\*="_markdown"\]\[class\*="markdown"\]\):not\(svg\) div:has\(> table\)/,
+    "要用结构选择器定位表格",
+  );
   // 参考图取样值
   assert.match(css, /--md-plus-tbl-head:#f7f7f7/, "表头底 #f7f7f7");
   assert.match(css, /--md-plus-tbl-line:#ebebeb/, "分隔线 #ebebeb");
@@ -696,7 +751,7 @@ test("表格有深色主题的一套值", async () => {
   const css = stylesheet();
   assert.match(
     css,
-    /body\[data-ds-dark-theme\] \[class\*="_markdown_"\] div:has\(> table\)\{[^}]*--md-plus-tbl-head:#1f1f1f/,
+    /body\[data-ds-dark-theme\] :is\(\[class\*="_markdown_"\], \[class\*="_markdown"\]\[class\*="markdown"\]\):not\(svg\) div:has\(> table\)\{[^}]*--md-plus-tbl-head:#1f1f1f/,
     "深色下要换一套配色",
   );
 });
@@ -705,16 +760,89 @@ test("表格作用域限定在 markdown 正文里，不碰设置页的表格", a
   mount();
   await settle();
   const css = stylesheet();
-  // 每条表格规则都必须带 [class*="_markdown_"] 前缀
+  // 每条表格规则都必须带 markdown 作用域前缀
   const tableRules = css.split("\n").filter((line) => line.includes("div:has(> table)"));
   assert.ok(tableRules.length >= 6, `应该有若干条表格规则，实际 ${tableRules.length}`);
+  const scope = ':is([class*="_markdown_"], [class*="_markdown"][class*="markdown"]):not(svg)';
   for (const rule of tableRules) {
     assert.ok(
-      rule.startsWith('[class*="_markdown_"]') ||
-        rule.startsWith('body[data-ds-dark-theme] [class*="_markdown_"]'),
+      rule.startsWith(scope) || rule.startsWith(`body[data-ds-dark-theme] ${scope}`),
       `表格规则必须带 markdown 作用域：${rule}`,
     );
   }
+});
+
+test("DSH 0.3.0 的 _<hash>_markdown 类名仍是 markdown 作用域", async () => {
+  mount();
+  document.body.innerHTML = '<div class="_51vswG_markdown"><p>正文</p></div>';
+  await settle();
+  assert.ok(document.querySelector(".md-plus-settings-btn"), "纯文字 Markdown 页面也要有设置入口");
+});
+
+test("DSH 0.3.0 的 _<hash>_markdown 类名下表格仍会增强", async () => {
+  mount();
+  document.body.innerHTML = tableHtml("hash-table").replace('_markdown_x', '_51vswG_markdown');
+  await settle();
+  assert.equal(document.querySelector("#hash-table").getAttribute("data-md-plus-table"), "1");
+  assert.ok(document.querySelector("#hash-table > table > .md-plus-table-tools"), "表格要有复制工具");
+});
+
+test("DSH 0.3.0 哈希以字母开头时 markdown 作用域仍生效", async () => {
+  mount();
+  document.body.innerHTML = tableHtml("letter-table").replace('_markdown_x', 'Ab12Cd_markdown');
+  await settle();
+  assert.ok(document.querySelector(".md-plus-settings-btn"), "设置入口要认得字母开头的哈希");
+  assert.equal(document.querySelector("#letter-table").getAttribute("data-md-plus-table"), "1");
+  assert.ok(document.querySelector("#letter-table > table > .md-plus-table-tools"), "表格要有复制工具");
+});
+
+test("文件类型图标的 markdown 类名不算 markdown 正文", async () => {
+  mount();
+  document.body.innerHTML = '<svg class="Cgj4ya_icon Cgj4ya_markdown"></svg>';
+  await settle();
+  assert.equal(tagOf(document.querySelector(".md-plus-settings-btn")), "null");
+});
+
+test("DSH 0.3.0 的 diff 围栏保留宿主 pre 内边距", async () => {
+  mount();
+  await settle();
+  const css = stylesheet();
+  assert.match(css, /\.md-code-block\[class\*="_diffFence"\] pre\{padding:8px 0 16px\}/);
+});
+
+test("DSH 0.3.0 头部语言名继承标题颜色", async () => {
+  mount();
+  await settle();
+  const css = stylesheet();
+  assert.match(css, /\.md-code-block \[data-code-block-banner\] \[class\*="_language"\]\{color:inherit\}/);
+});
+
+test("DSH 0.3.0 语言标签只认 _language，不被其他含 language 的类名干扰", async () => {
+  mount();
+  document.body.innerHTML =
+    '<div class="_block_x md-code-block _card_x">' +
+    '<div class="_bannerWrap_x"><div class="Wt4wBW_header" data-code-block-banner>' +
+    '<div class="Wt4wBW_heading">' +
+    '<span class="language-switcher">菜单</span>' +
+    '<span class="Wt4wBW_language">代码块</span>' +
+    "</div>" +
+    '<div class="Wt4wBW_actions">' +
+    '<button type="button" aria-label="关闭自动换行" aria-pressed="true"><svg></svg></button>' +
+    '<button type="button" aria-label="复制"><svg></svg></button>' +
+    "</div></div></div>" +
+    '<div class="G28eoW_content" data-code-block-content>' +
+    '<pre class="G28eoW_plain"><code>func _ready() {}</code></pre>' +
+    "</div></div>";
+  const block = document.querySelector(".md-code-block");
+  Object.defineProperty(block, "__reactFiber$test", {
+    value: { return: { memoizedProps: { lang: "gdscript" } } },
+    configurable: true,
+  });
+  await settle();
+
+  assert.equal(block.querySelector(".Wt4wBW_language").textContent, "gdscript", "要改写真正的语言标签");
+  assert.equal(block.querySelector(".language-switcher").textContent, "菜单", "无关节点不能动");
+  assert.equal(block.querySelectorAll("[data-code-block-banner] button").length, 3, "原生换行与复制之外只补下载");
 });
 
 test("关闭图形后移除 SVG 和缩放状态，再次渲染生成新图", async () => {
@@ -1247,7 +1375,10 @@ test("会话代码块按实测高度占位，内容或宽度改变后重新测�
   resize(first, 600, 112.5);
   resize(second, 600, 514);
   assert.equal(height(first), "112.5px");
+  assert.equal(first.classList.contains("md-plus-sized"), false, "测量回调内不能切换布局");
+  await new Promise((resolve) => window.requestAnimationFrame(resolve));
   assert.equal(first.classList.contains("md-plus-sized"), true);
+  assert.equal(second.classList.contains("md-plus-sized"), true);
   assert.match(stylesheet(), /\[data-conversation-scroll\] \.md-plus-sized[^{]*\{content-visibility:auto;contain-intrinsic-block-size:var\(--md-plus-block-height\)/);
 
   first.querySelector("code").textContent = "short";
@@ -1287,6 +1418,7 @@ test("会话代码块按实测高度占位，内容或宽度改变后重新测�
   await settle();
   assert.equal(watched.has(second), false);
   assert.equal(height(second), "");
+  assert.equal(second.classList.contains("md-plus-sized"), false);
   resize(first, 700, 95);
   first.remove();
   effects[0]();
@@ -1797,7 +1929,7 @@ test("设置面板可以全部展开 / 全部收起折叠内容", async () => {
   assert.equal(table.getAttribute("data-md-plus-fold"), "on", "全部收起后表格应为折叠状态");
 });
 
-test("全部收起前统一读取表格可视宽度，保留各自的横向位置", async () => {
+test("全部收起时按各自可视宽度居中折叠按钮，不叠加横向滚动距离", async () => {
   mount();
   document.body.innerHTML = tableHtml("left") + tableHtml("right");
   const wrappers = [...document.querySelectorAll("._markdown_x > div")];
@@ -1819,7 +1951,7 @@ test("全部收起前统一读取表格可视宽度，保留各自的横向位�
   reads.length = 0;
   collapse.click();
   assert.deepEqual(reads, [0, 0]);
-  assert.deepEqual(wrappers.map((el) => el.querySelector(".md-plus-fold-toggle").style.left), ["300px", "400px"]);
+  assert.deepEqual(wrappers.map((el) => el.querySelector(".md-plus-fold-toggle").style.left), ["300px", "300px"]);
 });
 
 test("保存无关设置不重置已展开的长代码块", async () => {

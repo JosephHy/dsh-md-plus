@@ -25,7 +25,10 @@ window.__ModuleLoader__.load({
 
     var BLOCK = ".md-code-block";
     var SCAN_ITEM = BLOCK + ", table";
-    var SETTINGS_SCOPE = '[class*="_markdown_"], ' + BLOCK;
+    // DSH 0.2 的 _markdown_<hash> 与 0.3 的 <hash>_markdown（哈希可能以任意字母开头）；文件类型图标 svg 除外。
+    var MARKDOWN_SCOPE = ':is([class*="_markdown_"], [class*="_markdown"][class*="markdown"]):not(svg)';
+    var LANGUAGE_LABEL = '[class*="_language"]';
+    var SETTINGS_SCOPE = MARKDOWN_SCOPE + ", " + BLOCK;
     var CONTENT = "[data-code-block-content]";
     var BANNER = "[data-code-block-banner]";
     var HOST_CLASS = "md-plus-hl";
@@ -494,7 +497,7 @@ window.__ModuleLoader__.load({
     );
 
     // 表格抓手：结构选择器 + markdown 容器作用域，见 CSS 里的说明
-    var TABLE = '[class*="_markdown_"] div:has(> table)';
+    var TABLE = MARKDOWN_SCOPE + " div:has(> table)";
     // 参考图取样：表头 #f7f7f7 / 文字 #181818 / 分隔线 #ebebeb
     var TABLE_VARS =
       "--md-plus-tbl-radius:8px;--md-plus-tbl-radius-inner:7px;" +
@@ -518,6 +521,8 @@ window.__ModuleLoader__.load({
       // 没有语言时补个占位名，否则整行左边就是一片空白
       ".md-code-block " + BANNER + " > :first-child:empty::after{content:'Plain text'}",
       ":lang(zh) .md-code-block " + BANNER + " > :first-child:empty::after{content:'纯文本'}",
+      // 0.3 的语言名是 heading 里的 span，宿主单独给了 tertiary 色
+      ".md-code-block " + BANNER + " " + LANGUAGE_LABEL + "{color:inherit}",
 
       // ── 间距：头部与首行代码之间补 6px ──────────────────────────────
       // pre 的行高本身就在首行文字上方留了约半行空白；补 6px 后实测间距约 17px
@@ -526,6 +531,8 @@ window.__ModuleLoader__.load({
       // （--dsh-code-font-size）盖成正文大小；回退到宿主变量才是真「跟随宿主」。
       ".md-code-block pre{padding:6px 16px 16px;font-size:var(--md-plus-code-font-size,var(--dsh-code-font-size,11px))}",
       ".md-code-block pre{line-height:var(--md-plus-code-line-height,calc(19px + var(--dsh-code-font-delta,0px)))}",
+      // 0.3 diff 围栏的逐行底色要铺满整宽，pre 本身不能带左右内边距
+      '.md-code-block[class*="_diffFence"] pre{padding:8px 0 16px}',
       // DSH 0.2.1 把内容容器设成 display:contents，折叠需要真实的盒子才能量高度和裁剪
       ".md-code-block > [data-code-block-content]{display:block}",
 
@@ -577,9 +584,9 @@ window.__ModuleLoader__.load({
       // ── 全屏查看：复杂时序图不挤在聊天栏里，默认按整图铺满视口 ─────
       "." + MODAL_CLASS + "{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:calc(var(--dsh-windows-titlebar-height,0px) + 16px) 24px 24px;background:rgb(0 0 0 / 48%)}",
       "." + MODAL_CLASS + "-panel{display:flex;flex-direction:column;width:min(1600px,100%);height:min(1000px,100%);overflow:hidden;border:1px solid var(--dsw-alias-border-secondary,rgb(127 127 127 / 18%));border-radius:12px;background:var(--dsw-alias-bg-base,#fff);box-shadow:0 24px 80px rgb(0 0 0 / 25%)}",
-      "." + MODAL_CLASS + "-bar{display:flex;align-items:center;gap:8px;flex:none;padding:10px 16px;border-bottom:1px solid var(--dsw-alias-border-secondary,rgb(127 127 127 / 18%))}",
-      "." + MODAL_CLASS + "-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 13px/18px var(--dsw-font-family-sans,system-ui,sans-serif);color:var(--dsw-alias-label-primary)}",
-      "." + MODAL_CLASS + "-actions{display:flex;align-items:center;gap:6px;flex:none}",
+      "." + MODAL_CLASS + "-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex:none;padding:10px 16px;border-bottom:1px solid var(--dsw-alias-border-secondary,rgb(127 127 127 / 18%))}",
+      "." + MODAL_CLASS + "-title{flex:1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 13px/18px var(--dsw-font-family-sans,system-ui,sans-serif);color:var(--dsw-alias-label-primary)}",
+      "." + MODAL_CLASS + "-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;max-width:100%}",
       "." + MODAL_CLASS + "-actions button{appearance:none;border:0;border-radius:6px;padding:5px 10px;background:var(--dsw-alias-interactive-bg-hover,rgb(127 127 127 / 12%));color:var(--dsw-alias-label-primary);font:12px/18px var(--dsw-font-family-sans,system-ui,sans-serif);cursor:pointer}",
       "." + MODAL_CLASS + "-actions button:hover{background:var(--dsw-alias-interactive-bg-active,rgb(76 110 245 / 12%))}",
       "." + MODAL_CLASS + "-body{display:flex;flex:1;min-height:0;padding:16px}",
@@ -665,7 +672,7 @@ window.__ModuleLoader__.load({
       "." + FOLD_CLASS + "[" + FOLD_ATTR + '="on"] .' + FOLD_BTN_CLASS + "{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);margin:0}",
 
       // ── 图片点击放大 ────────────────────────────────────────────────
-      '[class*="_markdown_"] img{cursor:zoom-in}',
+      MARKDOWN_SCOPE + " img{cursor:zoom-in}",
       "." + IMG_MODAL_CLASS + "{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:calc(var(--dsh-windows-titlebar-height,0px) + 16px) 24px 24px;background:rgb(0 0 0 / 72%)}",
       "." + IMG_MODAL_CLASS + " img{max-width:92vw;max-height:86vh;border-radius:8px;background:#fff;box-shadow:0 24px 80px rgb(0 0 0 / 35%)}",
       "." + IMG_MODAL_CLASS + "-close{position:absolute;top:calc(var(--dsh-windows-titlebar-height,0px) + 18px);right:24px;width:32px;height:32px;padding:0;border:0;border-radius:999px;background:rgb(255 255 255 / 14%);color:#fff;font:20px/1 var(--dsw-font-family-sans,system-ui,sans-serif);cursor:pointer}",
@@ -709,8 +716,8 @@ window.__ModuleLoader__.load({
 
       // ── 表格 ────────────────────────────────────────────────────────
       // 抓手用结构选择器而不是 DSH 的哈希类名：外层是「唯一子元素是 table 的 div」。
-      // 前面挂 [class*="_markdown_"] 有两个作用——只认 markdown 渲染出来的表格，
-      // 同时把特异性顶到 (0,1,4)，压过 DSH 自己的 .tableScroll th (0,1,1)。
+      // 前面挂 MARKDOWN_SCOPE 有两个作用——只认 markdown 渲染出来的表格，
+      // 同时抬高特异性，压过 DSH 自己的 .tableScroll th。
       // 不要加 overscroll-behavior-y:contain：宿主给表格的外层是 overflow-x:auto，
       // 两轴滚动容器上加 contain 会让没有纵向滚动的短表也吞掉页面滚轮；宿主的
       // overscroll-behavior-x:contain 同样要清掉，Chrome 下它也会连带吞掉纵向滚轮。
@@ -769,9 +776,9 @@ window.__ModuleLoader__.load({
       TABLE + "." + FOLD_CLASS + "[" + FOLD_ATTR + '="on"]{min-height:48px;max-height:var(--md-plus-fold-max-height);overflow-x:auto;overflow-y:clip}',
       // 展开态至少保留折叠阈值的高度，避免视口较矮时「展开」反而缩小
       TABLE + "." + FOLD_CLASS + "[" + FOLD_ATTR + '="off"]{max-height:max(min(70vh,720px),var(--md-plus-fold-max-height,0px))}',
-      // 展开态的「收起」按钮在表尾文档流里，纵向保持滚到底才出现；
-      // 横向用 sticky 钉在可视区中间，宽表左右滚动时不会跟着表内容跑掉。
-      // 折叠态按钮是绝对定位，横向跟随由 sync() 写 left 完成。
+      // 两种状态都用 sticky 钉在可视区中间，宽表左右滚动时完全不动；
+      // 展开态的「收起」按钮在表尾文档流里，纵向保持滚到底才出现。
+      // 折叠态会被 bottom 约束到滚动区顶部，靠 foldButtonOffset 写 margin-top 顶回表尾。
       TABLE + " ." + FOLD_BTN_CLASS + "{position:sticky;left:50%;transform:translateX(-50%)}",
     ].join("\n");
 
@@ -841,12 +848,15 @@ window.__ModuleLoader__.load({
     /** 围栏信息串里的语言；banner 的第一个元素就是它。 */
     function readBannerLabel(block) {
       var banner = block.querySelector(BANNER);
-      var info = banner?.querySelector('[class*="_language_"]') ?? banner?.firstElementChild;
+      var info = banner?.querySelector(LANGUAGE_LABEL) ?? banner?.firstElementChild;
       return (info?.textContent ?? "").trim().toLowerCase();
     }
 
-    // DSH 的 CodeToolbar 对不认识的围栏只显示这个占位文案，读不到真实语言。
-    var PLACEHOLDER_LABELS = new Set(["", "代码块", "code block", "code", "plain text", "plaintext", "纯文本"]);
+    // CodeToolbar 的 codeBlock.title 与旧版纯文本标签
+    var PLACEHOLDER_LABELS = new Set([
+      "代码块", "code block", "コードブロック", "bloque de código", "bloc de code", "codeblock", "блок кода", "bloco de código",
+      "", "code", "plain text", "plaintext", "纯文本",
+    ]);
     var FIBER_KEY = "__reactFiber$";
 
     function isPlaceholderLabel(label) {
@@ -902,7 +912,7 @@ window.__ModuleLoader__.load({
       var banner = block.querySelector(BANNER);
       var heading = banner?.firstElementChild;
       if (heading === null || heading === undefined) return;
-      var target = banner.querySelector('[class*="_language_"]') ?? heading;
+      var target = banner.querySelector(LANGUAGE_LABEL) ?? heading;
       if ((target.textContent ?? "").trim().toLowerCase() === lang) return;
       if (!target.hasAttribute("data-md-plus-original-label")) {
         target.setAttribute("data-md-plus-original-label", target.textContent ?? "");
@@ -1220,7 +1230,7 @@ window.__ModuleLoader__.load({
       for (const button of buttons) {
         var label =
           (button.getAttribute("aria-label") ?? "") + " " + (button.title ?? "") + " " + (button.textContent ?? "");
-        if (/换行|wrap/i.test(label)) return button;
+        if (/换行|wrap/i.test(label) || button.hasAttribute("aria-pressed")) return button;
       }
       return buttons.length >= 2 ? buttons[0] : null;
     }
@@ -1638,6 +1648,7 @@ window.__ModuleLoader__.load({
       if (blockObserver === null) {
         blockObserver = new window.ResizeObserver((entries, observer) => {
           if (observer !== blockObserver) return;
+          const measured = [];
           const resized = [];
           for (const { target, contentRect: { width, height } } of entries) {
             if (!target.isConnected) {
@@ -1649,12 +1660,15 @@ window.__ModuleLoader__.load({
               resized.push(target);
               continue;
             }
+            if (!blockWidths.has(target)) measured.push(target);
             blockWidths.set(target, width);
             target.style.setProperty("--md-plus-block-height", height + "px");
-            target.classList.add(SIZED_CLASS);
           }
-          if (resized.length) window.requestAnimationFrame(() => {
+          if (measured.length || resized.length) window.requestAnimationFrame(() => {
             if (observer !== blockObserver) return;
+            for (const target of measured) {
+              if (target.isConnected && blockWidths.has(target)) target.classList.add(SIZED_CLASS);
+            }
             for (const target of resized) {
               if (!blockWidths.has(target)) continue;
               clearBlockSize(target);
@@ -1673,7 +1687,7 @@ window.__ModuleLoader__.load({
       if (target === null) return;
       pendingFolds.delete(target);
       if (blockObserver && target.matches(CONTENT) && target.parentElement) clearBlockSize(target.parentElement);
-      if (foldTargets.delete(target)) target.removeEventListener("scroll", onFoldScroll);
+      foldTargets.delete(target);
       if (foldTargets.size === 0) {
         if (foldResizeObserver !== null) {
           foldResizeObserver.disconnect();
@@ -1692,13 +1706,14 @@ window.__ModuleLoader__.load({
       target.querySelector(":scope > ." + FOLD_BTN_CLASS)?.remove();
     }
 
+    /** 表格折叠按钮是 sticky：left 按滚动容器可视宽度算，不掺 scrollLeft。 */
     function foldCenter(target) {
-      return target.scrollLeft + target.clientWidth / 2 + "px";
+      return target.clientWidth / 2 + "px";
     }
 
-    function onFoldScroll(event) {
-      var target = event.currentTarget;
-      if (target.getAttribute(FOLD_ATTR) === "on") foldTargets.get(target).style.left = foldCenter(target);
+    /** sticky 的 bottom 在 overflow-y:clip 的折叠表格里不生效，用 margin-top 把按钮顶到表尾。 */
+    function foldButtonOffset(target, button) {
+      return Math.max(0, target.clientHeight - button.offsetHeight - 12) + "px";
     }
 
     function repositionFolds(targets) {
@@ -1707,14 +1722,18 @@ window.__ModuleLoader__.load({
         var button = foldTargets.get(target);
         if (!button) continue;
         if (!target.isConnected) resetFold(target);
-        else if (target.getAttribute(FOLD_ATTR) === "on") positions.push([button, foldCenter(target)]);
+        else if (target.getAttribute(FOLD_ATTR) === "on") {
+          positions.push([button, foldCenter(target), foldButtonOffset(target, button)]);
+        }
       }
-      for (const [button, left] of positions) button.style.left = left;
+      for (const [button, left, offset] of positions) {
+        button.style.left = left;
+        button.style.marginTop = offset;
+      }
     }
 
     function watchFoldTarget(target, button) {
       foldTargets.set(target, button);
-      target.addEventListener("scroll", onFoldScroll, { passive: true });
       if (typeof window.ResizeObserver === "function") {
         if (foldResizeObserver === null) {
           foldResizeObserver = new window.ResizeObserver((entries) => {
@@ -1797,6 +1816,7 @@ window.__ModuleLoader__.load({
           setFoldsExpanded([target], target.getAttribute(FOLD_ATTR) === "on");
         });
         target.appendChild(button);
+        if (center !== null) button.style.marginTop = foldButtonOffset(target, button);
       }
     }
 
@@ -2404,7 +2424,7 @@ window.__ModuleLoader__.load({
       var image = target?.closest?.("img");
       if (image === null || image === undefined) return;
       if (image.closest("." + IMG_MODAL_CLASS + ", .md-code-block, ." + SETTINGS_MODAL_CLASS) !== null) return;
-      if (image.closest('[class*="_markdown_"]') === null) return;
+      if (image.closest(MARKDOWN_SCOPE) === null) return;
       // 原生按钮和链接都有自己的点击职责，只给旧宿主里没有这两层的裸图片兜底。
       if (image.closest(NATIVE_IMAGE_BUTTON) !== null || image.closest("a") !== null) return;
       event.preventDefault();
@@ -2478,9 +2498,9 @@ window.__ModuleLoader__.load({
         if (table && target.scrollTop !== 0) target.scrollTop = 0;
         var height = table && !expanded && state === "off" ? target.querySelector("table")?.offsetHeight : 0;
         var short = height > 0 && height <= foldLimit("table");
-        batch.push({ target, short, left: table && !expanded && !short ? foldCenter(target) : "" });
+        batch.push({ target, table, short, left: table && !expanded && !short ? foldCenter(target) : "" });
       }
-      for (const { target, short, left } of batch) {
+      for (const { target, table, short, left } of batch) {
         if (short) {
           resetFold(target);
           target.setAttribute(FOLD_ATTR, "none");
@@ -2494,6 +2514,7 @@ window.__ModuleLoader__.load({
         var button = target.querySelector(":scope > ." + FOLD_BTN_CLASS);
         if (button !== null) {
           button.style.left = left;
+          button.style.marginTop = table && !expanded ? foldButtonOffset(target, button) : "";
           button.textContent = expanded ? t("foldClose") : t("foldOpen");
           button.setAttribute("aria-expanded", expanded ? "true" : "false");
         }

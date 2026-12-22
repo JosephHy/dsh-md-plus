@@ -2,13 +2,13 @@
 // 真实浏览器 smoke：happy-dom 没有 canvas，测不到 Mermaid 的 PNG 导出。
 // 这里用本机 Chrome 渲染一张真实图，确认没有 foreignObject、canvas 能导出。
 import { execFileSync } from "node:child_process";
+import { CHROME } from "./chrome.mjs";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const CHROME = process.env.CHROME_PATH ?? "C:/Program Files/Google/Chrome/Application/chrome.exe";
 const RUNTIME = pathToFileURL(join(ROOT, "lib/mermaid-runtime.js")).href;
 const work = mkdtempSync(join(tmpdir(), "dsh-md-plus-smoke-"));
 const profile = join(work, "chrome-profile");

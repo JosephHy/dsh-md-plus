@@ -4,12 +4,12 @@
 // headless 的 --screenshot 只截视口大小，不截整页，所以下面的高度要跟预览内容
 // 对齐：改了 preview.mjs 的示例块数量或字号，这个值也要跟着调，不然会截断或留白。
 import { execFileSync } from "node:child_process";
+import { CHROME } from "./chrome.mjs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { mkdirSync, statSync } from "node:fs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const CHROME = process.env.CHROME_PATH ?? "C:/Program Files/Google/Chrome/Application/chrome.exe";
 const OUT = join(ROOT, "docs/preview.png");
 const VIEWPORT = "820,2108";
 

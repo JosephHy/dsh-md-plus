@@ -1,6 +1,6 @@
 {
   "name": "dsh-md-plus",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Markdown display enhancements for DeepSeek Harness Web: code block restyle, semantic views for JSON/CSV/log/diff, syntax highlighting for languages DSH does not ship, and built-in mermaid diagrams.",
   "type": "module",
   "main": "lib/index.js",
@@ -46,7 +46,7 @@
   },
   "engines": {
     "node": ">=22.19.0",
-    "dsh": ">=0.2.1-rc.4 <0.3.0"
+    "dsh": ">=0.2.1-rc.4 <0.4.0"
   },
   "keywords": [
     "deepseek-harness",
