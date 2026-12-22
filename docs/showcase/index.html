@@ -34,8 +34,8 @@
   <header class="hero">
     <div class="eyebrow">DSH 插件 · 功能截图</div>
     <h1>dsh-md-plus 能做什么</h1>
-    <p>这里放的是插件在聊天区里的实际效果截图。下面按功能分了几块，点开大图能看得更清楚。</p>
-    <div class="tags"><span>代码块</span><span>代码高亮</span><span>Mermaid 图</span><span>表格复制</span><span>图片放大</span><span>设置面板</span></div>
+    <p>部分截图来自早期版本。查看<a href="../preview.png">当前版本预览图</a>，或在下方能力清单中查找具体功能。</p>
+    <div class="tags"><span>代码块</span><span>代码高亮</span><span>语义视图</span><span>Mermaid 图</span><span>表格复制</span><span>图片放大</span><span>设置面板</span></div>
   </header>
 
   <section class="card">
@@ -44,20 +44,21 @@
     <table class="features">
       <thead><tr><th>能力</th><th>说明</th></tr></thead>
       <tbody>
-        <tr><td>代码块卡片</td><td>统一卡片外观，头部显示 <code>&lt;/&gt;</code> 图标与语言名；无语言显示「纯文本」；按钮收成图标。</td></tr>
-        <tr><td>语法高亮</td><td>DSH 自带语言继续由宿主上色；DSH 不认识的语言由插件用 Shiki 补高亮。</td></tr>
-        <tr><td>Mermaid</td><td>围栏渲染成 SVG，支持图形 / 代码切换、缩放、拖拽、双击适应、全屏、四套配色和 SVG / PNG 导出。</td></tr>
-        <tr><td>表格</td><td>灰底表头、横向分隔线、外圈圆角、悬停高亮；表头吸顶；每张表可复制为 CSV 或 Markdown。</td></tr>
-        <tr><td>图片放大</td><td>旧宿主没有原生预览按钮时兜底：点击打开暗色预览，Esc 或点遮罩关闭；新版 DSH 原生预览、头像、图标、代码块和链接图片不接管。</td></tr>
+        <tr><td>代码块卡片</td><td>顶部显示语言名，可切换自动换行、复制源码或下载文件。</td></tr>
+        <tr><td>语法高亮</td><td>常见语言继续使用 DSH 的高亮，其他受支持的语言由插件补充高亮。</td></tr>
+        <tr><td>语义视图</td><td>点击代码块顶部的按钮切换源码与语义视图。JSON 树可折叠，CSV / TSV 按表格显示，日志可按级别筛选，Diff 支持单栏或并排查看。</td></tr>
+        <tr><td>Mermaid</td><td>默认自动渲染，可改为手动渲染。支持复制图源、四套配色、缩放、全屏查看和 SVG / PNG 导出。</td></tr>
+        <tr><td>表格</td><td>支持横向滚动、冻结行列，默认冻结首行。可复制为 CSV、TSV、Markdown 或富文本。</td></tr>
+        <tr><td>图片放大</td><td>点击正文图片可放大查看，按 Esc 或点击遮罩关闭。头像、图标、代码块和链接中的图片保持原有行为。</td></tr>
         <tr><td>长内容折叠</td><td>代码块、表格、Mermaid 图卡超过阈值自动折叠，底部出现「展开 / 收起」。</td></tr>
-        <tr><td>设置面板</td><td>右下角齿轮调整 Mermaid 配色、代码字号、图表默认视图和三类折叠阈值，设置存 localStorage。</td></tr>
+        <tr><td>设置面板</td><td>调整代码字号、默认视图、Mermaid 配色与渲染方式、冻结行列和折叠高度。支持全部展开或收起、导出和导入设置。</td></tr>
       </tbody>
     </table>
   </section>
 
   <section class="card">
     <h2>代码块：统一卡片 + 补语法高亮</h2>
-    <p class="desc">JSON 是 DSH 自己高亮的语言；GDScript 是 DSH 不认、由插件补色的语言。头部按钮统一收成图标，无语言时显示「纯文本」。</p>
+    <p class="desc">下面展示 JSON、GDScript 和未标注语言的代码块。代码块顶部可切换自动换行、复制源码或下载文件。</p>
     <img class="shot" src="01-code.png" alt="代码块卡片与语法高亮">
   </section>
 
@@ -69,7 +70,7 @@
 
   <section class="card">
     <h2>Mermaid：图形与全屏</h2>
-    <p class="desc">围栏内容渲染成 SVG；头部提供缩放、图形 / 代码切换、全屏和配色按钮。全屏工具栏支持适应整图、缩放和下载 SVG / PNG。</p>
+    <p class="desc">点击「关闭图形」回到源码，点击「渲染图形」重新生成。全屏时可滚轮缩放、拖动平移、双击适应整图，或下载 SVG / PNG。</p>
     <div class="grid">
       <img class="shot" src="03-mermaid.png" alt="Mermaid 图形卡片">
       <img class="shot" src="04-mermaid-fullscreen.png" alt="Mermaid 全屏查看">
@@ -84,19 +85,19 @@
 
   <section class="card">
     <h2>表格：样式、复制与折叠</h2>
-    <p class="desc">表头灰底、只有横线、外圈圆角；表头吸顶；右上角「CSV / Markdown」一键复制，长表超过阈值自动折叠。</p>
+    <p class="desc">在右上角选择 CSV、TSV、Markdown 或富文本即可复制表格。宽表可以横向滚动，长表超过设定高度后自动折叠。</p>
     <img class="shot" src="05-table.png" alt="表格样式与复制按钮">
   </section>
 
   <section class="card">
     <h2>设置面板</h2>
-    <p class="desc">右下角齿轮打开设置：Mermaid 配色、代码字号、图表默认视图、代码块 / 表格 / 图表的折叠阈值；保存后写入 localStorage，刷新保持。</p>
+    <p class="desc">点击聊天页右下角的齿轮打开「Markdown+ 设置」。设置保存在本地，可通过「导出设置」和「导入设置」在不同设备上沿用。</p>
     <img class="shot" src="06-settings.png" alt="设置面板">
   </section>
 
   <section class="card">
     <h2>图片点击放大</h2>
-    <p class="desc">旧宿主没有原生预览按钮时由插件兜底：点击打开暗色预览，Esc 或点遮罩关闭；新版 DSH 原生预览、头像、图标、代码块和链接图片都不接管。</p>
+    <p class="desc">点击正文图片可放大查看，按 Esc 或点击遮罩关闭。头像、图标、代码块和链接中的图片保持原有行为。</p>
     <img class="shot" src="07-image.png" alt="图片放大预览">
   </section>
 

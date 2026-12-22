@@ -207,18 +207,18 @@ body[data-ds-dark-theme] .demo-image{border-color:#2c313d}
   <header class="hero">
     <div class="eyebrow">DSH 插件 · dsh-md-plus</div>
     <h1>dsh-md-plus 能做什么</h1>
-    <p>这个页面把插件现在的功能都摆出来了。往下翻能看到代码块、Mermaid 图、表格、图片和设置面板，很多地方可以直接点开试。</p>
-    <div class="tags"><span>代码块</span><span>代码高亮</span><span>Mermaid 图</span><span>表格复制</span><span>图片放大</span><span>深浅主题</span></div>
+    <p>试试把 JSON 源码切换成树形视图，放大 Mermaid 图，或选择一种格式复制表格。</p>
+    <div class="tags"><span>代码块</span><span>代码高亮</span><span>语义视图</span><span>Mermaid 图</span><span>表格复制</span><span>图片放大</span><span>深浅主题</span></div>
   </header>
 
   <section class="showcase-section" id="code">
-    <header class="section-head"><span class="section-no">01</span><div><h2>代码块卡片</h2><p>头部统一成 </> 图标 + 语言名，按钮收成图标；JSON 这类宿主自己高亮的语言也吃同一套外观。</p></div></header>
-    <p class="note">下面分别是宿主已高亮的 <code>JSON</code>、插件补高亮的 <code>GDScript</code>，以及没有写语言的纯文本块。</p>
+    <header class="section-head"><span class="section-no">01</span><div><h2>代码块卡片</h2><p>点击 JSON 代码块顶部的「切换语义视图 / 源码」，可以展开或折叠对象和数组。</p></div></header>
+    <p class="note">下面展示 <code>JSON</code>、<code>GDScript</code> 和未标注语言的代码块。</p>
      <div class="_block_7gxqk_4 md-code-block"><div class="_bannerWrap_7gxqk_24"><div class="_header_1pq26_10" data-code-block-banner><div class="_heading_1pq26_23">JSON</div><div class="_actions_1pq26_43"><button type="button" class="_copyButton_7gxqk_62" aria-label="复制代码"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><rect x="4.5" y="4.5" width="8" height="8" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M3.5 10.5V3.8c0-.7.6-1.3 1.3-1.3h6.7" fill="none" stroke="currentColor" stroke-width="1.2"/></svg></button></div></div></div><div class="_content_7gxqk_74" data-code-block-content aria-label="代码"><div><pre class="shiki css-variables" style="background-color:var(--shiki-background);color:var(--shiki-foreground)" tabindex="0"><code><span class="line"><span style="color:var(--shiki-foreground)">{</span></span>
 <span class="line"><span style="color:var(--shiki-token-keyword)">  "name"</span><span style="color:var(--shiki-token-punctuation)">:</span><span style="color:var(--shiki-token-string-expression)"> "dsh-md-plus"</span><span style="color:var(--shiki-token-punctuation)">,</span></span>
-<span class="line"><span style="color:var(--shiki-token-keyword)">  "version"</span><span style="color:var(--shiki-token-punctuation)">:</span><span style="color:var(--shiki-token-string-expression)"> "0.7.0"</span><span style="color:var(--shiki-token-punctuation)">,</span></span>
+<span class="line"><span style="color:var(--shiki-token-keyword)">  "version"</span><span style="color:var(--shiki-token-punctuation)">:</span><span style="color:var(--shiki-token-string-expression)"> "0.7.1"</span><span style="color:var(--shiki-token-punctuation)">,</span></span>
 <span class="line"><span style="color:var(--shiki-token-keyword)">  "engines"</span><span style="color:var(--shiki-token-punctuation)">:</span><span style="color:var(--shiki-foreground)"> { </span><span style="color:var(--shiki-token-keyword)">"node"</span><span style="color:var(--shiki-token-punctuation)">:</span><span style="color:var(--shiki-token-string-expression)"> ">=22.19.0"</span><span style="color:var(--shiki-foreground)"> }</span><span style="color:var(--shiki-token-punctuation)">,</span></span>
-<span class="line"><span style="color:var(--shiki-token-keyword)">  "features"</span><span style="color:var(--shiki-token-punctuation)">:</span><span style="color:var(--shiki-foreground)"> [</span><span style="color:var(--shiki-token-string-expression)">"code"</span><span style="color:var(--shiki-token-punctuation)">,</span><span style="color:var(--shiki-token-string-expression)"> "mermaid"</span><span style="color:var(--shiki-token-punctuation)">,</span><span style="color:var(--shiki-token-string-expression)"> "table"</span><span style="color:var(--shiki-token-punctuation)">,</span><span style="color:var(--shiki-token-string-expression)"> "image"</span><span style="color:var(--shiki-token-punctuation)">,</span><span style="color:var(--shiki-token-string-expression)"> "settings"</span><span style="color:var(--shiki-foreground)">]</span></span>
+<span class="line"><span style="color:var(--shiki-token-keyword)">  "features"</span><span style="color:var(--shiki-token-punctuation)">:</span><span style="color:var(--shiki-foreground)"> [</span><span style="color:var(--shiki-token-string-expression)">"code"</span><span style="color:var(--shiki-token-punctuation)">,</span><span style="color:var(--shiki-token-string-expression)"> "semantic"</span><span style="color:var(--shiki-token-punctuation)">,</span><span style="color:var(--shiki-token-string-expression)"> "mermaid"</span><span style="color:var(--shiki-token-punctuation)">,</span><span style="color:var(--shiki-token-string-expression)"> "table"</span><span style="color:var(--shiki-token-punctuation)">,</span><span style="color:var(--shiki-token-string-expression)"> "image"</span><span style="color:var(--shiki-token-punctuation)">,</span><span style="color:var(--shiki-token-string-expression)"> "settings"</span><span style="color:var(--shiki-foreground)">]</span></span>
 <span class="line"><span style="color:var(--shiki-foreground)">}</span></span></code></pre></div></div></div>
      <div class="_block_7gxqk_4 md-code-block"><div class="_bannerWrap_7gxqk_24"><div class="_header_1pq26_10" data-code-block-banner><div class="_heading_1pq26_23">GDScript</div><div class="_actions_1pq26_43"><button type="button" class="_copyButton_7gxqk_62" aria-label="复制代码"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><rect x="4.5" y="4.5" width="8" height="8" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M3.5 10.5V3.8c0-.7.6-1.3 1.3-1.3h6.7" fill="none" stroke="currentColor" stroke-width="1.2"/></svg></button></div></div></div><div class="_content_7gxqk_74" data-code-block-content aria-label="代码"><pre class="_plain_7gxqk_103"><code>extends CharacterBody2D
 
@@ -292,7 +292,7 @@ func _physics_process(delta: float) -&gt; void:
   </section>
 
   <section class="showcase-section" id="mermaid">
-    <header class="section-head"><span class="section-no">03</span><div><h2>Mermaid 图形</h2><p>围栏内容直接在卡片里渲染成 SVG，支持图形 / 代码切换、缩放、拖拽、四套配色、全屏查看和 SVG / PNG 导出。</p></div></header>
+    <header class="section-head"><span class="section-no">03</span><div><h2>Mermaid 图形</h2><p>默认自动渲染，可在设置中改为手动渲染。点击「关闭图形」回到源码，点击「渲染图形」重新生成。</p></div></header>
     <p class="note">头部语言名被宿主占位成「代码块」也没关系，插件会从正文的 <code>flowchart</code> / <code>sequenceDiagram</code> 类型声明识别。</p>
      <div class="split">
        <div class="_block_7gxqk_4 md-code-block"><div class="_bannerWrap_7gxqk_24"><div class="_header_1pq26_10" data-code-block-banner><div class="_heading_1pq26_23">代码块</div><div class="_actions_1pq26_43"><button type="button" class="_copyButton_7gxqk_62" aria-label="复制代码"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><rect x="4.5" y="4.5" width="8" height="8" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M3.5 10.5V3.8c0-.7.6-1.3 1.3-1.3h6.7" fill="none" stroke="currentColor" stroke-width="1.2"/></svg></button></div></div></div><div class="_content_7gxqk_74" data-code-block-content aria-label="代码"><pre class="_plain_7gxqk_103"><code>flowchart TD
@@ -319,17 +319,17 @@ D--&gt;&gt;U: 看到成品</code></pre></div></div>
   <section class="showcase-section" id="table">
     <header class="section-head"><span class="section-no">04</span><div><h2>表格样式与复制</h2><p>表头灰底、只有横线、外圈圆角；可按设置冻结前 N 行 / 前 M 列（默认冻结 1 行表头）；右上角可复制为 CSV / TSV / Markdown / 富文本。</p></div></header>
     <p class="note">短表展示完整样式；下面的长表超过默认 520px 阈值，会自动出现折叠按钮。</p>
-     <div class="_tableScroll_1ypvv_192 md-table-wide"><table><thead><tr><th>能力</th><th>关键词</th><th>说明</th></tr></thead><tbody><tr><td>代码块卡片</td><td>统一外观</td><td>所有语言共用一套样式</td></tr><tr><td>语法高亮</td><td>按需加载</td><td>DSH 不认的语言由插件上色</td></tr><tr><td>Mermaid</td><td>自渲染 SVG</td><td>支持复制图源、缩放、全屏、导出</td></tr><tr><td>表格</td><td>复制 + 冻结</td><td>CSV / TSV / Markdown / 富文本</td></tr><tr><td>图片</td><td>旧宿主兜底</td><td>原生预览和链接图片不抢</td></tr></tbody></table></div>
+     <div class="_tableScroll_1ypvv_192 md-table-wide"><table><thead><tr><th>能力</th><th>关键词</th><th>说明</th></tr></thead><tbody><tr><td>代码块卡片</td><td>统一外观</td><td>切换换行、复制源码、下载文件</td></tr><tr><td>语法高亮</td><td>按需加载</td><td>常见语言继续使用 DSH 的高亮，其他受支持的语言由插件补充高亮</td></tr><tr><td>语义视图</td><td>源码与视图切换</td><td>JSON 树、CSV / TSV 表格、日志筛选、Diff 对比</td></tr><tr><td>Mermaid</td><td>自动或手动渲染</td><td>复制图源、缩放、全屏、导出 SVG / PNG</td></tr><tr><td>表格</td><td>复制 + 冻结</td><td>CSV / TSV / Markdown / 富文本</td></tr><tr><td>图片</td><td>点击放大</td><td>正文图片可放大，其他图片保持原有行为</td></tr></tbody></table></div>
      <div class="_tableScroll_1ypvv_192 md-table-wide"><table><thead><tr><th>项目</th><th>说明</th><th>状态</th></tr></thead><tbody><tr><td>第 1 项</td><td>说明较长的内容，用来把表格撑高，触发长内容折叠</td><td>状态 正常</td></tr><tr><td>第 2 项</td><td>短说明</td><td>状态 观察中</td></tr><tr><td>第 3 项</td><td>说明较长的内容，用来把表格撑高，触发长内容折叠</td><td>状态 观察中</td></tr><tr><td>第 4 项</td><td>短说明</td><td>状态 正常</td></tr><tr><td>第 5 项</td><td>说明较长的内容，用来把表格撑高，触发长内容折叠</td><td>状态 观察中</td></tr><tr><td>第 6 项</td><td>短说明</td><td>状态 观察中</td></tr><tr><td>第 7 项</td><td>说明较长的内容，用来把表格撑高，触发长内容折叠</td><td>状态 正常</td></tr><tr><td>第 8 项</td><td>短说明</td><td>状态 观察中</td></tr><tr><td>第 9 项</td><td>说明较长的内容，用来把表格撑高，触发长内容折叠</td><td>状态 观察中</td></tr><tr><td>第 10 项</td><td>短说明</td><td>状态 正常</td></tr><tr><td>第 11 项</td><td>说明较长的内容，用来把表格撑高，触发长内容折叠</td><td>状态 观察中</td></tr><tr><td>第 12 项</td><td>短说明</td><td>状态 观察中</td></tr><tr><td>第 13 项</td><td>说明较长的内容，用来把表格撑高，触发长内容折叠</td><td>状态 正常</td></tr><tr><td>第 14 项</td><td>短说明</td><td>状态 观察中</td></tr><tr><td>第 15 项</td><td>说明较长的内容，用来把表格撑高，触发长内容折叠</td><td>状态 观察中</td></tr></tbody></table></div>
   </section>
 
   <section class="showcase-section" id="image">
-    <header class="section-head"><span class="section-no">05</span><div><h2>图片点击放大</h2><p>旧宿主没有原生预览按钮时才由插件兜底：点击打开暗色预览，Esc 或点遮罩关闭；新版 DSH 的原生预览、头像、图标、代码块和链接图片都不接管。</p></div></header>
+    <header class="section-head"><span class="section-no">05</span><div><h2>图片点击放大</h2><p>点击正文图片可放大查看，按 Esc 或点击遮罩关闭；头像、图标、代码块和链接中的图片保持原有行为。</p></div></header>
     <img class="demo-image" src="showcase-image.svg" alt="dsh-md-plus 能力展示配图">
   </section>
 
   <section class="showcase-section" id="settings">
-    <header class="section-head"><span class="section-no">06</span><div><h2>设置面板</h2><p>右下角的低调齿轮，点开可调 Mermaid 配色、代码字号、图表默认视图和三类折叠阈值；设置存在 localStorage，刷新后保持。</p></div></header>
+    <header class="section-head"><span class="section-no">06</span><div><h2>设置面板</h2><p>点击右下角的齿轮，调整代码字号、默认视图、Mermaid 配色与渲染方式、冻结行列和折叠高度。设置保存在本地，可导出和导入。</p></div></header>
     <div class="settings-hint"><kbd>齿轮</kbd> 点右下角按钮打开设置；把代码字号改成 16px、折叠阈值改成 0，再回来看看效果。</div>
   </section>
 </div>

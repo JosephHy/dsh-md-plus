@@ -5,7 +5,7 @@
 // 独立小页面把 SVG 渲出来，再静态内联进预览页——预览页里因此没有任何异步脚本，
 // 截图时机不会再出岔子。
 //
-// 示例内容一律用中性模板（本插件自己的对照表、公开的语法片段），不含任何真实
+// 示例内容一律用中性模板（语义视图一览、公开的语法片段），不含任何真实
 // 项目信息，所以生成的图可以直接进仓库。
 //
 //   npm run preview   →  preview.html
@@ -56,7 +56,7 @@ function block(label, code, bodyHtml) {
   );
 }
 
-// 三个示例片段都是中性内容：插件自己的元数据、通用 widget 骨架、仓库结构
+// 插件元数据、GDScript 和目录结构
 const JSON_CODE = [
   "{",
   '  "name": "dsh-md-plus",',
@@ -74,9 +74,9 @@ const GDSCRIPT_CODE = [
 
 const TREE_CODE = [
   "dsh-md-plus/",
-  "├─ src/client.js          浏览器半：注入样式 + 装饰代码块头部",
-  "├─ src/mermaid-theme.js   图形配色 token",
-  "└─ scripts/build.mjs      产出 lib/ 四个文件",
+  "├─ README.md       安装与使用指南",
+  "├─ CHANGELOG.md    更新日志",
+  "└─ LICENSE         许可证",
 ].join("\n");
 
 // DSH 自己会高亮的 json：用同一套 css-variables 主题预生成，效果等价
@@ -144,14 +144,13 @@ const SEMANTIC_HTML = SEMANTIC_SAMPLES.length
     "</div>"
   : "";
 
-// 表格：内容用本插件自己的改前 / 改后对照
-const TABLE_HEAD = ["元素", "改前（DSH 原生）", "改后（dsh-md-plus）"];
+const TABLE_HEAD = ["代码块语言", "语义视图", "常用操作"];
 const TABLE_ROWS = [
-  ["头部左侧", "无语言时整片空白", "</> 图标 + 语言名"],
-  ["头部右侧", "文字「复制」", "图标：不换行 + 复制"],
-  ["顶栏背景", "纯白，与卡片拉开一条带", "与卡片同色，整块一张卡片"],
-  ["间距", "卡顶 13px / 头部→代码 34px", "卡顶 15px / 头部→代码 17px"],
-  ["覆盖范围", "宿主内置语言", "所有语言统一外观"],
+  ["json", "树形结构", "展开或折叠对象和数组"],
+  ["csv", "表格", "按列查看逗号分隔的数据"],
+  ["tsv", "表格", "按列查看制表符分隔的数据"],
+  ["log", "日志", "按级别筛选记录"],
+  ["diff / patch", "差异对比", "切换单栏或并排视图"],
 ];
 
 const tableHtml =
@@ -166,13 +165,13 @@ const tableHtml =
 
 document.body.innerHTML =
   `<div class="${MD.get("markdown")}">` +
-  caption("JSON：DSH 自己高亮的语言，照样吃同一套卡片外观") +
+  caption("JSON 由 DSH 高亮，可在源码和可折叠的树形视图之间切换。") +
   block("JSON", "", `<div>${jsonHtml}</div>`) +
-  caption("GDScript：插件补充语法高亮") +
+  caption("GDScript 由插件补充高亮。代码块顶部可切换换行、下载文件或复制源码。") +
   block("gdscript", GDSCRIPT_CODE) +
-  caption("没有写语言：头部照样有图标和文字，不再是一整片空白") +
+  caption("未标注语言的代码块按纯文本显示。") +
   block("代码块", TREE_CODE) +
-  caption("表格：灰底表头、只有横线、外框收圆角，表头吸顶，表格上方可复制为 CSV / Markdown") +
+  caption("表格可冻结行列，右上角可选择复制为 CSV、TSV、Markdown 或富文本。") +
   tableHtml +
   SEMANTIC_HTML +
   "</div>";
@@ -197,8 +196,7 @@ const MMD_CARDS = [
     id: "preview-mmd-lr",
     source: [
       "flowchart LR",
-      "A[用户提问] --> B[DSH 组装上下文] --> C[模型流式输出] --> D[解析 markdown] --> E[代码块扫描]",
-      "E --> F[识别围栏语言] --> G[Shiki 补高亮] --> H[mermaid 画成图形] --> I[插入卡片] --> J[你看到成品]",
+      "A[编写 Mermaid 图源] --> B[渲染图形] --> C[全屏查看] --> D[下载 SVG 或 PNG]",
     ].join("\n"),
   },
   {
@@ -279,7 +277,7 @@ function mermaidCard({ id }, svg) {
     `<div class="${TB.get("actions")}">` +
     '<button type="button" class="md-plus-btn md-plus-zoom-out" title="缩小"></button>' +
     '<button type="button" class="md-plus-btn md-plus-zoom-in" title="放大"></button>' +
-    '<button type="button" class="md-plus-btn md-plus-toggle" title="切换图形 / 代码"></button>' +
+    '<button type="button" class="md-plus-btn md-plus-toggle" title="关闭图形"></button>' +
     '<button type="button" class="md-plus-btn md-plus-expand" title="全屏查看"></button>' +
     `<button type="button" class="${CB.get("copyButton")}">复制</button>` +
     "</div></div></div>" +
@@ -317,9 +315,9 @@ ${pluginCss}
 </style>
 <div class="wrap">
 <h2>dsh-md-plus 显示效果预览</h2>
-<p class="sub">代码块卡片 · 补语法高亮 · mermaid 图形 · 表格样式与复制</p>
+<p class="sub">代码高亮 · 语义视图 · 表格复制 · Mermaid 图形</p>
 ${codeBlocksHtml}
-${caption("mermaid：插件自己渲染的图形。头部语言名同样是占位「代码块」，所以图是靠正文里的类型声明认出来的（flowchart / graph 都行）；上面这张横排长链在 100% 下只有几十像素高（所以才有最低高度和滚轮缩放），下面这张是分叉图")}
+${caption("Mermaid 默认自动渲染，也可改为手动渲染。全屏查看时可缩放和导出 SVG / PNG。")}
 ${MMD_CARDS.map((card, index) => mermaidCard(card, svgs[index])).join("\n")}
 </div>
 `,

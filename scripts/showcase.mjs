@@ -55,7 +55,7 @@ const JSON_CODE = [
   '  "name": "dsh-md-plus",',
   `  "version": "${PKG.version}",`,
   '  "engines": { "node": ">=22.19.0" },',
-  '  "features": ["code", "mermaid", "table", "image", "settings"]',
+  '  "features": ["code", "semantic", "mermaid", "table", "image", "settings"]',
   "}",
 ].join("\n");
 
@@ -96,11 +96,12 @@ const TREE_CODE = [
 ].join("\n");
 
 const SHORT_TABLE_ROWS = [
-  ["代码块卡片", "统一外观", "所有语言共用一套样式"],
-  ["语法高亮", "按需加载", "DSH 不认的语言由插件上色"],
-  ["Mermaid", "自渲染 SVG", "支持复制图源、缩放、全屏、导出"],
+  ["代码块卡片", "统一外观", "切换换行、复制源码、下载文件"],
+  ["语法高亮", "按需加载", "常见语言继续使用 DSH 的高亮，其他受支持的语言由插件补充高亮"],
+  ["语义视图", "源码与视图切换", "JSON 树、CSV / TSV 表格、日志筛选、Diff 对比"],
+  ["Mermaid", "自动或手动渲染", "复制图源、缩放、全屏、导出 SVG / PNG"],
   ["表格", "复制 + 冻结", "CSV / TSV / Markdown / 富文本"],
-  ["图片", "旧宿主兜底", "原生预览和链接图片不抢"],
+  ["图片", "点击放大", "正文图片可放大，其他图片保持原有行为"],
 ];
 
 const LONG_TABLE_ROWS = Array.from({ length: 15 }, (_, i) => [
@@ -223,16 +224,16 @@ body[data-ds-dark-theme] .demo-image{border-color:#2c313d}
   <header class="hero">
     <div class="eyebrow">DSH 插件 · dsh-md-plus</div>
     <h1>dsh-md-plus 能做什么</h1>
-    <p>这个页面把插件现在的功能都摆出来了。往下翻能看到代码块、Mermaid 图、表格、图片和设置面板，很多地方可以直接点开试。</p>
-    <div class="tags"><span>代码块</span><span>代码高亮</span><span>Mermaid 图</span><span>表格复制</span><span>图片放大</span><span>深浅主题</span></div>
+    <p>试试把 JSON 源码切换成树形视图，放大 Mermaid 图，或选择一种格式复制表格。</p>
+    <div class="tags"><span>代码块</span><span>代码高亮</span><span>语义视图</span><span>Mermaid 图</span><span>表格复制</span><span>图片放大</span><span>深浅主题</span></div>
   </header>
 
   ${section(
     "code",
     "01",
     "代码块卡片",
-    "头部统一成 </> 图标 + 语言名，按钮收成图标；JSON 这类宿主自己高亮的语言也吃同一套外观。",
-    `<p class="note">下面分别是宿主已高亮的 <code>JSON</code>、插件补高亮的 <code>GDScript</code>，以及没有写语言的纯文本块。</p>
+    "点击 JSON 代码块顶部的「切换语义视图 / 源码」，可以展开或折叠对象和数组。",
+    `<p class="note">下面展示 <code>JSON</code>、<code>GDScript</code> 和未标注语言的代码块。</p>
      ${block({ label: "JSON", code: "", bodyHtml: `<div>${jsonHtml}</div>` })}
      ${block({ label: "GDScript", code: GDSCRIPT_CODE })}
      ${block({ label: "", code: TREE_CODE })}`,
@@ -251,7 +252,7 @@ body[data-ds-dark-theme] .demo-image{border-color:#2c313d}
     "mermaid",
     "03",
     "Mermaid 图形",
-    "围栏内容直接在卡片里渲染成 SVG，支持图形 / 代码切换、缩放、拖拽、四套配色、全屏查看和 SVG / PNG 导出。",
+    "默认自动渲染，可在设置中改为手动渲染。点击「关闭图形」回到源码，点击「渲染图形」重新生成。",
     `<p class="note">头部语言名被宿主占位成「代码块」也没关系，插件会从正文的 <code>flowchart</code> / <code>sequenceDiagram</code> 类型声明识别。</p>
      <div class="split">
        ${block({ label: "代码块", code: MMD_FLOW })}
@@ -273,7 +274,7 @@ body[data-ds-dark-theme] .demo-image{border-color:#2c313d}
     "image",
     "05",
     "图片点击放大",
-    "旧宿主没有原生预览按钮时才由插件兜底：点击打开暗色预览，Esc 或点遮罩关闭；新版 DSH 的原生预览、头像、图标、代码块和链接图片都不接管。",
+    "点击正文图片可放大查看，按 Esc 或点击遮罩关闭；头像、图标、代码块和链接中的图片保持原有行为。",
     `<img class="demo-image" src="${imageUrl}" alt="dsh-md-plus 能力展示配图">`,
   )}
 
@@ -281,7 +282,7 @@ body[data-ds-dark-theme] .demo-image{border-color:#2c313d}
     "settings",
     "06",
     "设置面板",
-    "右下角的低调齿轮，点开可调 Mermaid 配色、代码字号、图表默认视图和三类折叠阈值；设置存在 localStorage，刷新后保持。",
+    "点击右下角的齿轮，调整代码字号、默认视图、Mermaid 配色与渲染方式、冻结行列和折叠高度。设置保存在本地，可导出和导入。",
     `<div class="settings-hint"><kbd>齿轮</kbd> 点右下角按钮打开设置；把代码字号改成 16px、折叠阈值改成 0，再回来看看效果。</div>`,
   )}
 </div>
